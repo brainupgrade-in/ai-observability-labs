@@ -1,0 +1,29 @@
+# kube-prometheus-stack values for a laptop lab. Small, fast and easy to read.
+alertmanager:
+  enabled: false          # turned on in Lab 8
+
+grafana:
+  adminPassword: lab-admin   # lab-only password
+  service:
+    type: NodePort
+    nodePort: 30030          # http://localhost:3000
+  persistence:
+    enabled: false
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    retention: 2d
+    # Pick up every ServiceMonitor and PodMonitor in the cluster, not only the chart's own.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+
+# kind runs these control-plane parts in a way Prometheus cannot reach. Skip them to avoid red "down" targets.
+kubeEtcd: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}

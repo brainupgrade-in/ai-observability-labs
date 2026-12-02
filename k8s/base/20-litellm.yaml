@@ -1,0 +1,77 @@
+# LiteLLM is the gateway. Every model call from AskDocs goes through it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-config
+  namespace: askdocs
+data:
+  config.yaml: |
+    model_list:
+      - model_name: small
+        litellm_params:
+          model: ollama_chat/llama3.2:3b
+          api_base: http://ollama:11434
+          # Made-up lab price, similar to a small hosted model: $1 per 1M input tokens, $5 per 1M output tokens.
+          # The local model is free, but a price makes the spend metrics meaningful.
+          input_cost_per_token: 0.000001
+          output_cost_per_token: 0.000005
+    litellm_settings:
+      drop_params: true
+      request_timeout: 120
+      callbacks: ["prometheus"]
+      # Off by default, because a label per end user can create many time series (Lecture 2.5).
+      enable_end_user_cost_tracking_prometheus_only: true
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: askdocs
+  labels: {app: litellm}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: litellm}
+  template:
+    metadata:
+      labels: {app: litellm}
+    spec:
+      containers:
+        - name: litellm
+          image: litellm/litellm:v1.111.1
+          args: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
+          env:
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef: {name: litellm-master, key: key}
+          ports:
+            - containerPort: 4000
+          readinessProbe:
+            httpGet: {path: /health/readiness, port: 4000}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/litellm
+      volumes:
+        - name: config
+          configMap:
+            name: litellm-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+  namespace: askdocs
+  labels: {app: litellm}
+spec:
+  selector: {app: litellm}
+  ports:
+    - name: http
+      port: 4000
+      targetPort: 4000

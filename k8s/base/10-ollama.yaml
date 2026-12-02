@@ -1,0 +1,67 @@
+# Ollama runs a small model on the CPU. No GPU is needed.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+  namespace: askdocs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: askdocs
+  labels: {app: ollama}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ollama}
+  template:
+    metadata:
+      labels: {app: ollama}
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.19
+          env:
+            - name: MODEL
+              value: llama3.2:3b
+            - name: OLLAMA_KEEP_ALIVE
+              value: "24h"
+          # Start the server, download the model once, then keep serving.
+          command: ["/bin/sh", "-c"]
+          args:
+            - ollama serve & sleep 3 && ollama pull "$MODEL" && wait
+          ports:
+            - containerPort: 11434
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "ollama show \"$MODEL\" >/dev/null"]
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {memory: 4Gi}
+          volumeMounts:
+            - name: models
+              mountPath: /root/.ollama
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: ollama-models
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: askdocs
+spec:
+  selector: {app: ollama}
+  ports:
+    - port: 11434
+      targetPort: 11434

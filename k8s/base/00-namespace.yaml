@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: askdocs
+---
+# Lab-only key for the LiteLLM gateway. Never use a real key here.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-master
+  namespace: askdocs
+stringData:
+  key: sk-lab-master-key

@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: askdocs
+  namespace: askdocs
+  labels: {app: askdocs}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: askdocs}
+  template:
+    metadata:
+      labels: {app: askdocs}
+    spec:
+      containers:
+        - name: askdocs
+          image: askdocs:lab
+          imagePullPolicy: Never
+          env:
+            - name: LLM_BASE_URL
+              value: http://litellm:4000
+            - name: LLM_MODEL
+              value: small
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef: {name: litellm-master, key: key}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: askdocs
+  namespace: askdocs
+  labels: {app: askdocs}
+spec:
+  type: NodePort
+  selector: {app: askdocs}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30080

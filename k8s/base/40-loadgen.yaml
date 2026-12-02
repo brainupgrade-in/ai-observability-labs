@@ -1,0 +1,32 @@
+# Simulated users. Starts at 0 replicas: run `make load-on` to start it.
+# A laptop CPU answers about one question every 10-15 s, so keep the load light.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: askdocs
+  labels: {app: loadgen}
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: loadgen}
+  template:
+    metadata:
+      labels: {app: loadgen}
+    spec:
+      containers:
+        - name: loadgen
+          image: loadgen:lab
+          imagePullPolicy: Never
+          env:
+            - name: ASKDOCS_URL
+              value: http://askdocs:8080
+            - name: USERS
+              value: "3"
+            - name: USER_INTERVAL_SECONDS
+              value: "120"
+            - name: STATUS_BOT_INTERVAL_SECONDS
+              value: "60"
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}

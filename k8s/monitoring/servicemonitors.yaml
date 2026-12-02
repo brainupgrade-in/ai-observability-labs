@@ -1,0 +1,29 @@
+# Tell Prometheus what to scrape in the askdocs namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: litellm
+  namespace: askdocs
+spec:
+  selector:
+    matchLabels: {app: litellm}
+  endpoints:
+    - port: http
+      path: /metrics/
+      interval: 15s
+      # LiteLLM protects /metrics with the gateway key.
+      authorization:
+        credentials: {name: litellm-master, key: key}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: askdocs
+  namespace: askdocs
+spec:
+  selector:
+    matchLabels: {app: askdocs}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

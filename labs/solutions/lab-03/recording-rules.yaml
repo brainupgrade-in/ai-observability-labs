@@ -1,0 +1,24 @@
+# Recording rules: Prometheus runs these queries every 30 s and saves the result as a new metric.
+# Dashboards and alerts then read the saved metric, which is fast and cheap.
+# Naming convention: level:metric:operation  (for example  end_user:litellm_input_tokens:rate5m)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: askdocs-recording-rules
+  namespace: askdocs
+spec:
+  groups:
+    - name: askdocs.tokens
+      interval: 30s
+      rules:
+        # Input tokens per second, per user, averaged over 5 minutes.
+        - record: end_user:litellm_input_tokens:rate5m
+          expr: sum by (end_user) (rate(litellm_input_tokens_metric_total[5m]))
+
+        # Spend in US dollars per user over the last hour.
+        - record: end_user:litellm_spend_usd:increase1h
+          expr: sum by (end_user) (increase(litellm_spend_metric_total[1h]))
+
+        # 95% of answers are faster than this, over the last 5 minutes.
+        - record: job:askdocs_request_duration_seconds:p95_5m
+          expr: histogram_quantile(0.95, sum by (job, le) (rate(askdocs_request_duration_seconds_bucket[5m])))

@@ -1,0 +1,6 @@
+fastapi==0.165.0
+uvicorn==0.55.0
+langgraph==1.2.24
+langchain-core==1.8.5
+langchain-openai==1.8.5
+prometheus-client==0.26.0
