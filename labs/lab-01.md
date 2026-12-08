@@ -79,7 +79,7 @@ you --> AskDocs (agent) --> LiteLLM (gateway) --> Ollama (model on your CPU)
    kubectl -n askdocs logs -f deploy/loadgen
    ```
 
-   Three users ask questions every 2 minutes or so, and one `status-bot` runs every minute.
+   Five users ask questions every 2 minutes or so, and one `status-bot` runs every minute.
    Watch for 5 minutes, then press `Ctrl+C`. Leave the load running for the next labs.
 
 ## Check your understanding
