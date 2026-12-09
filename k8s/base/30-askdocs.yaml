@@ -24,6 +24,42 @@ spec:
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef: {name: litellm-master, key: key}
+            # Lab 5: 1 in 10 search_docs calls fails (a made-up "docs index timeout"),
+            # so there are failed tool calls to find in the logs. "0" turns it off.
+            - name: TOOL_ERROR_RATE
+              value: "0.1"
+            # Lab 6: traces with OpenTelemetry (standard SDK settings, see app/tracing.py).
+            # Tracing is off until Lab 6: `make tracing` sets OTEL_SDK_DISABLED to "false".
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: OTEL_SERVICE_NAME
+              value: askdocs
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.tracing.svc:4318
+            # Use the current, stable HTTP attribute names on the automatic spans
+            # (http.request.method, http.response.status_code) instead of the old ones.
+            - name: OTEL_SEMCONV_STABILITY_OPT_IN
+              value: http
+            # Lab 7: Langfuse (see app/langfuse_api.py). Off until Lab 7: `make langfuse` sets LANGFUSE_HOST.
+            # The API keys come from the Secret langfuse-keys, which `make langfuse` creates ("optional": the
+            # pod starts without it).
+            - name: LANGFUSE_HOST
+              value: ""
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef: {name: langfuse-keys, key: public-key, optional: true}
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: langfuse-keys, key: secret-key, optional: true}
+            # Half of the one-off questions try the "candidate" prompt version, if there is one.
+            - name: PROMPT_CANDIDATE_SHARE
+              value: "0.5"
+            # Follow-up questions (app/main.py): how many earlier questions of each user AskDocs remembers. "0" = off.
+            - name: FOLLOW_UP_TURNS
+              value: "0"
+            # The release of AskDocs, on every span as the resource attribute service.version (Lab 10).
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.version=1.0.0
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -32,6 +68,15 @@ spec:
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {memory: 512Mi}
+          volumeMounts:
+            - name: gateway-keys
+              mountPath: /etc/gateway-keys
+              readOnly: true
+      # Lab 9: the gateway keys (Secret gateway-keys, one file per user, agent or app). "optional": before Lab 9 the
+      # Secret does not exist, and the folder stays empty. Kubernetes updates the files when the Secret changes.
+      volumes:
+        - name: gateway-keys
+          secret: {secretName: gateway-keys, optional: true}
 ---
 apiVersion: v1
 kind: Service

@@ -1,0 +1,68 @@
+# Lab 9: a small Postgres database for the LiteLLM gateway.
+# Virtual keys, teams, budgets and the spend of each key live in this database. Without it, LiteLLM has only
+# the master key. The password is made at install time by scripts/tokenops.sh (Secret litellm-db), not stored here.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: litellm-db
+  namespace: askdocs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-db
+  namespace: askdocs
+  labels: {app: litellm-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # only one pod may use the disk at a time
+  selector:
+    matchLabels: {app: litellm-db}
+  template:
+    metadata:
+      labels: {app: litellm-db}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18.3
+          env:
+            - name: POSTGRES_USER
+              value: litellm
+            - name: POSTGRES_DB
+              value: litellm
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: litellm-db, key: password}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "litellm", "-d", "litellm"]
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            # Postgres 18 keeps its data in /var/lib/postgresql/18/docker, so mount the parent folder.
+            - name: data
+              mountPath: /var/lib/postgresql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: litellm-db
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-db
+  namespace: askdocs
+spec:
+  selector: {app: litellm-db}
+  ports:
+    - port: 5432
+      targetPort: 5432

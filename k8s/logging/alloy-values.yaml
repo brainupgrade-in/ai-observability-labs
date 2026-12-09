@@ -1,0 +1,86 @@
+# Grafana Alloy values for the lab (Lab 5). Alloy is the log collector: it reads the logs of every pod
+# from the Kubernetes API and sends them to Loki.
+# Chart: grafana/alloy 1.16.0 (Alloy v1.22.0). Full list of settings: helm show values alloy --repo https://grafana.github.io/helm-charts --version 1.16.0
+image:
+  tag: v1.22.0               # pin the image (Docker Hub: grafana/alloy)
+
+controller:
+  # One Alloy pod is enough. It reads logs through the Kubernetes API, so it does not need
+  # to run on every node (a DaemonSet). With more nodes, turn on Alloy clustering instead.
+  type: deployment
+  replicas: 1
+
+alloy:
+  enableReporting: false     # do not send anonymous usage data to Grafana Labs
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  configMap:
+    # The pipeline, in Alloy's own config language. Each block is a "component".
+    # Data flows: discovery.kubernetes -> discovery.relabel -> loki.source.kubernetes -> loki.process -> loki.write
+    content: |
+      // 1. Find every pod in the cluster.
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // 2. Choose the Loki labels. Keep them few and fixed: namespace, pod, container, app.
+      //    Never make a label from a user ID or a session ID (each value makes a new stream).
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        // app: the pod label "app" (our apps), or else "app.kubernetes.io/name" (Helm charts).
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+      }
+
+      // 3. Read the logs of those pods through the Kubernetes API.
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.process.pods.receiver]
+      }
+
+      // 4. Drop lines nobody needs: health checks and Prometheus scrapes of AskDocs.
+      //    Fewer lines means less storage and faster queries.
+      loki.process "pods" {
+        stage.drop {
+          expression = ".*\"GET /(healthz|metrics/?) HTTP.*"
+        }
+        // loki.source.kubernetes also adds the labels "instance" and "job". We do not need them.
+        stage.label_drop {
+          values = ["instance", "job"]
+        }
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      // 5. Send the lines to Loki.
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.logging.svc:3100/loki/api/v1/push"
+        }
+      }
+
+# A small helper that reloads Alloy when the config above changes.
+configReloader:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 64Mi}

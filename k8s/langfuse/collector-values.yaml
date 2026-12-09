@@ -1,0 +1,64 @@
+# Extra OpenTelemetry Collector values for Lab 7. `make langfuse` installs the Collector with
+# k8s/tracing/collector-values.yaml AND this file, so these settings are merged on top.
+# `make tracing` installs it with the Lab 6 file only, which removes the Langfuse pipeline again.
+#
+# The idea: AskDocs sends each span ONCE, to the Collector. The Collector sends a copy to Tempo
+# (as in Lab 6) and a copy to Langfuse. Same spans, same trace ID, two tools.
+#
+#   AskDocs --OTLP--> Collector --+-- pipeline "traces":          remove prompt and answer text --> Tempo
+#                                 +-- pipeline "traces/langfuse": only the AI spans -------------> Langfuse
+
+# The Langfuse API keys, as an HTTP Basic auth header. `make langfuse` creates the Secret.
+extraEnvs:
+  - name: LANGFUSE_AUTH
+    valueFrom:
+      secretKeyRef: {name: langfuse-otlp, key: authorization}
+
+config:
+  processors:
+    # AskDocs puts the prompt and the answer on its spans for Langfuse (langfuse.observation.input / .output).
+    # Tempo does not need them, and they can hold personal data. Delete them from the Tempo copy.
+    transform/drop-text:
+      error_mode: ignore
+      trace_statements:
+        - context: span
+          statements:
+            - 'delete_key(attributes, "langfuse.observation.input")'
+            - 'delete_key(attributes, "langfuse.observation.output")'
+    # Langfuse is about the agent, not about HTTP. Keep only the spans AskDocs makes itself (tracer "askdocs"):
+    # the agent run, graph steps, model calls and tool calls. Drop the automatic HTTP spans (POST /ask, POST).
+    filter/ai-spans:
+      error_mode: ignore
+      traces:
+        span:
+          - 'instrumentation_scope.name != "askdocs"'
+    # Without "POST /ask", the agent run span is the top of the tree. Clear its parent ID, so Langfuse
+    # shows it as the root of the trace, with the question as the trace input and the answer as its output.
+    transform/agent-root:
+      error_mode: ignore
+      trace_statements:
+        - context: span
+          conditions: ['name == "invoke_agent AskDocs"']
+          statements:
+            - 'set(parent_span_id, SpanID(0x0000000000000000))'
+  exporters:
+    # Langfuse accepts OTLP over HTTP at /api/public/otel (the exporter adds /v1/traces).
+    # https://langfuse.com/integrations/native/opentelemetry
+    otlp_http/langfuse:
+      endpoint: http://langfuse-web.langfuse.svc:3000/api/public/otel
+      headers:
+        Authorization: ${env:LANGFUSE_AUTH}
+        # Ingest at once. Without it, Langfuse can take up to 10 minutes to show a trace.
+        x-langfuse-ingestion-version: "4"
+  service:
+    pipelines:
+      # The Lab 6 pipeline to Tempo, with one more processor.
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, transform/drop-text, batch]
+        exporters: [otlp_grpc/tempo, debug]
+      # A second pipeline from the same receiver to Langfuse.
+      traces/langfuse:
+        receivers: [otlp]
+        processors: [memory_limiter, filter/ai-spans, transform/agent-root, batch]
+        exporters: [otlp_http/langfuse]

@@ -1,0 +1,67 @@
+# SeaweedFS: S3-compatible object storage for Langfuse (Lab 7). Langfuse first writes each incoming
+# event to S3, then the worker reads it from there and writes it to ClickHouse.
+#
+# The Langfuse chart can install SeaweedFS too, but that sub-chart needs Helm 3.17 or newer.
+# One small pod from the Docker Hub image works with any Helm version, so we run it here.
+# "weed mini" starts every SeaweedFS part in one process, made for small and dev setups.
+#
+# The access keys are created by `make langfuse` (Secret s3-auth). They are never stored in Git.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: seaweedfs
+  namespace: langfuse
+  labels: {app: seaweedfs}
+spec:
+  serviceName: seaweedfs
+  replicas: 1
+  selector:
+    matchLabels: {app: seaweedfs}
+  template:
+    metadata:
+      labels: {app: seaweedfs}
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.23
+          command: ["/usr/bin/weed"]
+          args:
+            - mini
+            - -dir=/data
+            - -bucket=langfuse                     # create the bucket Langfuse uses, if it is missing
+            - -s3.config=/etc/s3/config.json       # who may use S3, with which keys
+            - -admin.ui=false                      # no web admin UI: we do not need it
+          ports:
+            - {name: s3, containerPort: 8333}
+          readinessProbe:
+            tcpSocket: {port: 8333}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 384Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: s3-config, mountPath: /etc/s3, readOnly: true}
+      volumes:
+        - name: s3-config
+          secret:
+            secretName: s3-auth
+            items: [{key: config.json, path: config.json}]
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 5Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+  namespace: langfuse
+  labels: {app: seaweedfs}
+spec:
+  selector: {app: seaweedfs}
+  ports:
+    - {name: s3, port: 8333, targetPort: 8333}

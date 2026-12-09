@@ -1,0 +1,133 @@
+# Langfuse values for a laptop lab (Lab 7). Langfuse shows each agent run with its prompts, outputs,
+# cost and scores.
+# Chart: langfuse/langfuse 2.4.0 (Langfuse 4.94.0), repo https://langfuse.github.io/langfuse-k8s
+# Full list of settings: helm show values langfuse --repo https://langfuse.github.io/langfuse-k8s --version 2.4.0
+#
+# Langfuse has 2 parts of its own and 4 data stores:
+#   web     the UI and the API. It also receives traces (OTLP) and puts them in a queue.
+#   worker  takes traces from the queue, works out the cost, and writes them to ClickHouse.
+#   Postgres    users, projects, API keys, prompts, model prices
+#   ClickHouse  traces, observations and scores (k8s/langfuse/clickhouse.yaml, not this chart)
+#   Valkey      the queue between web and worker (a Redis-compatible store)
+#   SeaweedFS   S3-compatible object storage: raw incoming events are kept here first
+#               (k8s/langfuse/seaweedfs.yaml, not this chart)
+#
+# Every size below is far under Langfuse's production minimums. It is enough for one laptop and
+# a few questions per minute, nothing more.
+# All images come from Docker Hub. All passwords are generated at install time, never stored in Git.
+
+langfuse:
+  # The Langfuse images on Docker Hub, pinned. (The chart default is docker.langfuse.com.)
+  web:
+    image:
+      registry: docker.io
+      repository: langfuse/langfuse
+      tag: "4.94.0"
+      pullPolicy: IfNotPresent
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+    pod:
+      additionalEnv:
+        # Cap the web part's Node.js heap (in MB). It needs more than 512 MB at start.
+        - name: NODE_OPTIONS
+          value: "--max-old-space-size=640"
+    pdb: {create: false}
+    # Langfuse needs about a minute to start (it runs database migrations first).
+    livenessProbe: {initialDelaySeconds: 90}
+  worker:
+    image:
+      registry: docker.io
+      repository: langfuse/langfuse-worker
+      tag: "4.94.0"
+      pullPolicy: IfNotPresent
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 768Mi}
+    pod:
+      additionalEnv:
+        # Keep the worker's Node.js heap small (in MB).
+        - name: NODE_OPTIONS
+          value: "--max-old-space-size=384"
+    pdb: {create: false}
+    livenessProbe: {initialDelaySeconds: 90}
+
+  features:
+    telemetryEnabled: false      # do not send usage statistics to Langfuse
+    signUpDisabled: true         # only the first user below can log in
+
+  # The UI is reached with: kubectl -n langfuse port-forward svc/langfuse-web 3001:3000
+  # (Grafana already uses port 3000 on your laptop). Login links must use the same address.
+  nextauth:
+    url: http://localhost:3001
+
+  additionalEnv:
+    # Headless initialisation: create the first organisation, project, user and project API keys at start.
+    # https://langfuse.com/self-hosting/administration/headless-initialization
+    - name: LANGFUSE_INIT_ORG_ID
+      value: nimbus
+    - name: LANGFUSE_INIT_ORG_NAME
+      value: Nimbus Cloud
+    - name: LANGFUSE_INIT_PROJECT_ID
+      value: askdocs
+    - name: LANGFUSE_INIT_PROJECT_NAME
+      value: AskDocs
+    - name: LANGFUSE_INIT_USER_EMAIL
+      value: admin@example.com
+    - name: LANGFUSE_INIT_USER_NAME
+      value: Lab Admin
+    # Lab-only password, the same as Grafana's. Never use it outside this lab.
+    - name: LANGFUSE_INIT_USER_PASSWORD
+      value: lab-admin
+    # The project API keys are random. `make langfuse` creates them in the Secret langfuse-init.
+    - name: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+      valueFrom:
+        secretKeyRef: {name: langfuse-init, key: public-key}
+    - name: LANGFUSE_INIT_PROJECT_SECRET_KEY
+      valueFrom:
+        secretKeyRef: {name: langfuse-init, key: secret-key}
+
+# Postgres: one small pod.
+postgresql:
+  image:
+    tag: "18.3"
+  storage:
+    requestedSize: 2Gi
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# Valkey: the queue. One small pod.
+redis:
+  image:
+    tag: "8.0"
+  dataStorage:
+    requestedSize: 1Gi
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# ClickHouse: we run our own single pod (k8s/langfuse/clickhouse.yaml), not the operator-based one.
+clickhouse:
+  deploy: false
+  host: clickhouse                 # the Service in this namespace
+  auth:
+    username: default
+    existingSecret: clickhouse-auth
+    existingSecretKey: password
+  cluster:
+    enabled: false                 # one ClickHouse server, not a cluster: no "ON CLUSTER" commands
+
+# S3 storage: our own SeaweedFS pod (k8s/langfuse/seaweedfs.yaml), not the chart's sub-chart.
+s3:
+  deploy: false
+  endpoint: http://seaweedfs:8333   # the Service in this namespace
+  bucket: langfuse
+  region: auto
+  forcePathStyle: true              # address buckets as /langfuse/..., which SeaweedFS needs
+  accessKeyId:
+    secretKeyRef: {name: s3-auth, key: access-key}
+  secretAccessKey:
+    secretKeyRef: {name: s3-auth, key: secret-key}
+  batchExport:
+    enabled: false                  # no CSV exports to S3 in this lab

@@ -4,3 +4,10 @@ langgraph==1.2.24
 langchain-core==1.8.5
 langchain-openai==1.8.5
 prometheus-client==0.26.0
+# Lab 6: traces with OpenTelemetry
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-instrumentation-httpx==0.67b1
+opentelemetry-semantic-conventions==0.67b1

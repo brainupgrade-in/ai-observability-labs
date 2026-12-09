@@ -1,0 +1,80 @@
+# Lab 8: a tiny "alert receiver" so you can see alerts without email, Slack or a pager.
+# Alertmanager sends each notification to it as an HTTP POST (a "webhook"). It prints one line per alert
+# to its log:  kubectl -n monitoring logs deploy/alert-receiver -f
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-receiver
+  namespace: monitoring
+data:
+  receiver.py: |
+    """Print each Alertmanager webhook notification as short, readable lines."""
+    import json
+    from datetime import datetime, timezone
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+            now = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+            group = ", ".join(f"{k}={v}" for k, v in body.get("groupLabels", {}).items())
+            print(f"{now} notification to {body.get('receiver')}: group [{group}], "
+                  f"{len(body.get('alerts', []))} alert(s), status {body.get('status')}", flush=True)
+            for a in body.get("alerts", []):
+                labels, notes = a.get("labels", {}), a.get("annotations", {})
+                print(f"{now}   {a.get('status').upper():<8} {labels.get('alertname')}  "
+                      f"severity={labels.get('severity')}  {notes.get('summary', '')}", flush=True)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):  # no access log lines, only the alerts
+            pass
+
+
+    print("alert-receiver: waiting for Alertmanager on port 8080", flush=True)
+    HTTPServer(("", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-receiver
+  namespace: monitoring
+  labels: {app: alert-receiver}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: alert-receiver}
+  template:
+    metadata:
+      labels: {app: alert-receiver}
+    spec:
+      containers:
+        - name: alert-receiver
+          image: python:3.12.16-slim   # Docker Hub, the same Python as AskDocs
+          command: ["python", "-u", "/app/receiver.py"]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - name: app
+              mountPath: /app
+      volumes:
+        - name: app
+          configMap:
+            name: alert-receiver
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-receiver
+  namespace: monitoring
+  labels: {app: alert-receiver}
+spec:
+  selector: {app: alert-receiver}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

@@ -27,6 +27,21 @@ spec:
               value: "120"
             - name: STATUS_BOT_INTERVAL_SECONDS
               value: "60"
+            # The status bot asks for the "premium" model name (same model, higher made-up price).
+            - name: STATUS_BOT_MODEL
+              value: premium
+            # Lab 8: the cost spike (apps/loadgen/loadgen.py). 0 = off. `make spike-on` sets it to 2.
+            - name: SPIKE_JOBS
+              value: "0"
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {memory: 128Mi}
+          volumeMounts:
+            - name: gateway-keys
+              mountPath: /etc/gateway-keys
+              readOnly: true
+      # Lab 9: the gateway keys (Secret gateway-keys, one file per user, agent or app). "optional": before Lab 9 the
+      # Secret does not exist, and the folder stays empty. Kubernetes updates the files when the Secret changes.
+      volumes:
+        - name: gateway-keys
+          secret: {secretName: gateway-keys, optional: true}

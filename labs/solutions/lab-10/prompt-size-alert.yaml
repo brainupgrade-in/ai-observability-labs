@@ -1,0 +1,28 @@
+# Lab 10 stretch: an alert that would have found the capstone incident in about 20 minutes.
+# The mean prompt size (input tokens per model call) of a gateway key is above 600 for 10 minutes.
+# Normal here is about 240-280 for every key (lab-10.md, Part 1), so 600 is a little more than 2 times normal.
+# Set the number from your own normal values. A cost alert in dollars (Lab 8) misses a slow step like this one,
+# because the bill is still small.
+# Install: kubectl apply -f labs/solutions/lab-10/prompt-size-alert.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: askdocs-prompt-size-rules
+  namespace: askdocs
+spec:
+  groups:
+    - name: askdocs.prompt-size
+      interval: 30s
+      rules:
+        # Input tokens per model call, per gateway key, over the last 10 minutes (Lab 9, Part 2, step 6).
+        - record: api_key_alias:litellm_input_tokens_per_call:ratio10m
+          expr: |
+            sum by (api_key_alias) (increase(litellm_input_tokens_metric_total[10m]))
+            /
+            sum by (api_key_alias) (increase(litellm_proxy_total_requests_metric_total{route="/chat/completions", status_code="200"}[10m]))
+        - alert: PromptSizeHigh
+          expr: api_key_alias:litellm_input_tokens_per_call:ratio10m > 600
+          for: 10m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'Key {{ $labels.api_key_alias }} sends {{ $value | printf "%.0f" }} input tokens per model call (normal: about 270).'

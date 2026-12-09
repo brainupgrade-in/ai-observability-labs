@@ -33,6 +33,12 @@ spec:
               value: llama3.2:3b
             - name: OLLAMA_KEEP_ALIVE
               value: "24h"
+            # The model server keeps a cache of recent prompts in memory, up to 8 GiB by default.
+            # With long chat histories it fills the 4 GiB limit and the pod is stopped (OOMKilled).
+            # Cap the cache at 1 GiB (found in Lab 8, when the cost spike sent long prompts). The cache is still worth
+            # having: it lets a chat session reuse the part of its prompt the model has already read.
+            - name: LLAMA_ARG_CACHE_RAM
+              value: "1024"
           # Start the server, download the model once, then keep serving.
           command: ["/bin/sh", "-c"]
           args:
@@ -46,7 +52,7 @@ spec:
             failureThreshold: 60
           resources:
             requests: {cpu: "1", memory: 2Gi}
-            limits: {memory: 4Gi}
+            limits: {memory: 5Gi}  # peaks near 3.7 GiB with the 1 GiB cache cap; 4Gi left no headroom
           volumeMounts:
             - name: models
               mountPath: /root/.ollama

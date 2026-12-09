@@ -1,0 +1,15 @@
+# Dashboards as code (Lab 4).
+# Each JSON file here becomes one ConfigMap. Grafana's dashboard sidecar finds the ConfigMaps by their
+# label and loads them. Apply with:  kubectl apply -k k8s/monitoring/dashboards/
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true          # keep fixed ConfigMap names, so a new apply replaces the old one
+  labels:
+    grafana_dashboard: "1"             # the label the sidecar looks for (kube-prometheus-stack default)
+  annotations:
+    grafana_folder: AI Observability   # the Grafana folder (needs folderAnnotation in values.yaml)
+configMapGenerator:
+  - name: dashboard-askdocs-red
+    files: [askdocs-red.json]
+  - name: dashboard-askdocs-tokens
+    files: [askdocs-tokens.json]

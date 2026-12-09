@@ -1,0 +1,65 @@
+# Lab 8 solution: cost alerts for the LLM gateway, as Prometheus rules.
+# The spend and token counters come from LiteLLM (Lab 2), at the made-up lab prices.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: askdocs-cost-rules
+  namespace: askdocs
+spec:
+  groups:
+    - name: askdocs.cost
+      interval: 30s
+      rules:
+        # The budgets, saved as metrics so alerts and dashboards can use them. Made-up lab values:
+        # change them to fit your own normal spend (see the lab guide).
+        - record: llm:daily_budget_usd
+          expr: vector(15)
+        - record: llm:daily_token_budget
+          expr: vector(6000000)
+
+        # Spend in US dollars per hour, at the pace of the last 5 minutes and of the last hour.
+        - record: job:litellm_spend_usd_per_hour:rate5m
+          expr: sum(rate(litellm_spend_metric_total[5m])) * 3600
+        - record: job:litellm_spend_usd_per_hour:rate1h
+          expr: sum(rate(litellm_spend_metric_total[1h])) * 3600
+
+        # Token burn rate: tokens per day at the current pace, divided by the daily token budget.
+        # 1 = the budget lasts exactly 24 hours. 2 = it is gone in 12 hours.
+        - record: job:litellm_token_budget:burn_rate5m
+          expr: sum(rate(litellm_total_tokens_metric_total[5m])) * 86400 / llm:daily_token_budget
+        - record: job:litellm_token_budget:burn_rate1h
+          expr: sum(rate(litellm_total_tokens_metric_total[1h])) * 86400 / llm:daily_token_budget
+
+        # Budget forecast: what the next 24 hours will cost if the pace of the last hour goes on.
+        - record: job:litellm_spend_usd:forecast24h
+          expr: job:litellm_spend_usd_per_hour:rate1h * 24
+        # How many hours one daily budget lasts at the pace of the last hour. Under 24: it runs out before the day ends.
+        - record: job:litellm_daily_budget:hours_it_lasts
+          expr: llm:daily_budget_usd / job:litellm_spend_usd_per_hour:rate1h
+
+    - name: askdocs.cost.alerts
+      interval: 30s
+      rules:
+        # Tokens: at this pace the daily token budget runs out in under 24 hours, in the last hour AND now.
+        - alert: TokenBurnRateHigh
+          expr: job:litellm_token_budget:burn_rate1h > 1 and job:litellm_token_budget:burn_rate5m > 1
+          for: 5m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'Token burn rate is {{ $value | printf "%.1f" }}: the daily token budget lasts under 24 hours.'
+
+        # Dollars: the forecast for the next 24 hours is above the daily budget.
+        - alert: DailyBudgetForecast
+          expr: job:litellm_spend_usd:forecast24h > llm:daily_budget_usd
+          for: 5m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'At the pace of the last hour, the next 24 hours cost {{ $value | printf "$%.2f" }}, above the daily budget.'
+
+        # Lab 8, task 1: spend at the pace of the last 5 minutes is more than 2 times the pace of the last hour.
+        - alert: CostSpike
+          expr: job:litellm_spend_usd_per_hour:rate5m > 2 * job:litellm_spend_usd_per_hour:rate1h
+          for: 2m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'LLM spend jumped to {{ $value | printf "$%.2f" }} per hour, more than 2 times the last hour.'

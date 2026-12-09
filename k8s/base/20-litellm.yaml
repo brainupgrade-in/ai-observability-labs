@@ -15,6 +15,23 @@ data:
           # The local model is free, but a price makes the spend metrics meaningful.
           input_cost_per_token: 0.000001
           output_cost_per_token: 0.000005
+      # A second model name, so dashboards can split spend by model (Lab 4).
+      # It uses the SAME local model. Only the made-up price is higher: $3 per 1M input, $15 per 1M output,
+      # like a bigger hosted model. The status bot uses it (k8s/base/40-loadgen.yaml).
+      - model_name: premium
+        litellm_params:
+          model: ollama_chat/llama3.2:3b
+          api_base: http://ollama:11434
+          input_cost_per_token: 0.000003
+          output_cost_per_token: 0.000015
+      # A third, very expensive model name: $15 per 1M input, $75 per 1M output, like the biggest hosted models.
+      # Again the SAME local model. Only the "batch-job" agents of the Lab 8 cost spike use it (make spike-on).
+      - model_name: large
+        litellm_params:
+          model: ollama_chat/llama3.2:3b
+          api_base: http://ollama:11434
+          input_cost_per_token: 0.000015
+          output_cost_per_token: 0.000075
     litellm_settings:
       drop_params: true
       request_timeout: 120
@@ -54,7 +71,9 @@ spec:
             failureThreshold: 60
           resources:
             requests: {cpu: 200m, memory: 512Mi}
-            limits: {memory: 1Gi}
+            # LiteLLM uses about 1 GB. With the gateway database (Lab 9) it uses a little more, and more again for a
+            # minute while it creates its tables. 1.5 GiB leaves room, so the pod is not stopped (OOMKilled).
+            limits: {memory: 1536Mi}
           volumeMounts:
             - name: config
               mountPath: /etc/litellm

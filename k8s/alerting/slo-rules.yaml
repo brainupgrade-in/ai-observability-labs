@@ -1,0 +1,82 @@
+# Lab 8: SLOs for AskDocs, as Prometheus rules.
+#
+# An SLO (service level objective) is a target for the share of "good" events. Ours, per question:
+#   latency   90% of questions are answered within 45 seconds
+#   errors    99% of questions get an answer, not an error
+#   quality   90% of answers to user questions give an answer, not "the docs do not have it"
+#
+# The error budget is the bad share the SLO allows: 10%, 1% and 10%.
+# The burn rate says how fast we use the budget: (bad share now) / (budget).
+#   burn rate 1 = we use the budget exactly as fast as allowed.  burn rate 5 = 5 times too fast.
+# Each alert checks 2 windows: 1 hour (is it a real problem?) and 5 minutes (is it still happening?).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: askdocs-slo-rules
+  namespace: askdocs
+spec:
+  groups:
+    - name: askdocs.slo
+      interval: 30s
+      rules:
+        # --- Bad share of questions, over 5 minutes and over 1 hour (0.05 = 5%) ---
+        # Latency: answers slower than 45 s. The histogram bucket le="45.0" counts the answers within 45 s.
+        - record: job:askdocs_slow_requests:ratio_rate5m
+          expr: 1 - sum(rate(askdocs_request_duration_seconds_bucket{le="45.0"}[5m])) / sum(rate(askdocs_request_duration_seconds_count[5m]))
+        - record: job:askdocs_slow_requests:ratio_rate1h
+          expr: 1 - sum(rate(askdocs_request_duration_seconds_bucket{le="45.0"}[1h])) / sum(rate(askdocs_request_duration_seconds_count[1h]))
+        # Errors. "or vector(0)": there is no error series before the first error, so use 0.
+        - record: job:askdocs_failed_requests:ratio_rate5m
+          expr: (sum(rate(askdocs_requests_total{status="error"}[5m])) or vector(0)) / sum(rate(askdocs_requests_total[5m]))
+        - record: job:askdocs_failed_requests:ratio_rate1h
+          expr: (sum(rate(askdocs_requests_total{status="error"}[1h])) or vector(0)) / sum(rate(askdocs_requests_total[1h]))
+        # Quality: answers that say the docs do not have the answer (askdocs_answers_total, app/evals.py).
+        - record: job:askdocs_no_answer:ratio_rate5m
+          expr: (sum(rate(askdocs_answers_total{quality="no_answer"}[5m])) or vector(0)) / sum(rate(askdocs_answers_total[5m]))
+        - record: job:askdocs_no_answer:ratio_rate1h
+          expr: (sum(rate(askdocs_answers_total{quality="no_answer"}[1h])) or vector(0)) / sum(rate(askdocs_answers_total[1h]))
+
+    - name: askdocs.slo.alerts
+      interval: 30s
+      rules:
+        # Each SLO has 2 alerts with the same name:
+        #   warning   burn rate above 2: the budget lasts less than half the time it should. Look at it today.
+        #   critical  burn rate above 6: act now. Alertmanager then hides the warning (inhibit rule).
+        - alert: AskDocsLatencySLOBurn
+          expr: job:askdocs_slow_requests:ratio_rate1h > 2 * 0.10 and job:askdocs_slow_requests:ratio_rate5m > 2 * 0.10
+          for: 2m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'Latency SLO: {{ $value | humanizePercentage }} of answers took over 45 s in the last hour (budget 10%).'
+        - alert: AskDocsLatencySLOBurn
+          expr: job:askdocs_slow_requests:ratio_rate1h > 6 * 0.10 and job:askdocs_slow_requests:ratio_rate5m > 6 * 0.10
+          for: 2m
+          labels: {severity: critical, team: askdocs}
+          annotations:
+            summary: 'Latency SLO: {{ $value | humanizePercentage }} of answers took over 45 s in the last hour (budget 10%).'
+
+        - alert: AskDocsErrorSLOBurn
+          expr: job:askdocs_failed_requests:ratio_rate1h > 2 * 0.01 and job:askdocs_failed_requests:ratio_rate5m > 2 * 0.01
+          for: 2m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'Error SLO: {{ $value | humanizePercentage }} of questions failed in the last hour (budget 1%).'
+        - alert: AskDocsErrorSLOBurn
+          expr: job:askdocs_failed_requests:ratio_rate1h > 6 * 0.01 and job:askdocs_failed_requests:ratio_rate5m > 6 * 0.01
+          for: 2m
+          labels: {severity: critical, team: askdocs}
+          annotations:
+            summary: 'Error SLO: {{ $value | humanizePercentage }} of questions failed in the last hour (budget 1%).'
+
+        - alert: AskDocsQualitySLOBurn
+          expr: job:askdocs_no_answer:ratio_rate1h > 2 * 0.10 and job:askdocs_no_answer:ratio_rate5m > 2 * 0.10
+          for: 2m
+          labels: {severity: warning, team: askdocs}
+          annotations:
+            summary: 'Quality SLO: {{ $value | humanizePercentage }} of answers said "no answer" in the last hour (budget 10%).'
+        - alert: AskDocsQualitySLOBurn
+          expr: job:askdocs_no_answer:ratio_rate1h > 6 * 0.10 and job:askdocs_no_answer:ratio_rate5m > 6 * 0.10
+          for: 2m
+          labels: {severity: critical, team: askdocs}
+          annotations:
+            summary: 'Quality SLO: {{ $value | humanizePercentage }} of answers said "no answer" in the last hour (budget 10%).'

@@ -1,0 +1,13 @@
+# Lab 4 solution: the finished token economics dashboard.
+# It creates the same ConfigMap as k8s/monitoring/dashboards/, so it replaces the starter dashboard.
+# Apply with:  make lab-4-solution
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: AI Observability
+configMapGenerator:
+  - name: dashboard-askdocs-tokens
+    files: [askdocs-tokens.json]

@@ -1,6 +1,38 @@
 # kube-prometheus-stack values for a laptop lab. Small, fast and easy to read.
+# Alertmanager (Lab 8): receives the alerts from Prometheus, groups them, and sends notifications.
+# It is on in every lab from Lab 2 on. Lab 8 adds the rules and the receiver that use it (k8s/alerting/).
+# UI: kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9093 -> http://localhost:9093
 alertmanager:
-  enabled: false          # turned on in Lab 8
+  enabled: true
+  alertmanagerSpec:
+    retention: 24h        # how long it keeps silences and notification history
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  # The routing tree. Docs: https://prometheus.io/docs/alerting/latest/configuration/
+  config:
+    route:
+      receiver: "null"            # default: drop. Alerts that match no route below go nowhere.
+      group_by: [alertname]       # one notification per alert name, with all its alerts inside
+      group_wait: 30s             # wait 30 s after the first alert of a new group, to collect more
+      group_interval: 2m          # then send changes to the group at most every 2 minutes
+      repeat_interval: 1h         # send the same firing alert again after 1 hour
+      routes:
+        # Our alerts (k8s/alerting/) carry the label team="askdocs". Send them to the alert receiver.
+        - matchers: ['team="askdocs"']
+          receiver: askdocs-team
+    receivers:
+      - name: "null"
+      - name: askdocs-team
+        webhook_configs:
+          - url: http://alert-receiver.monitoring.svc:8080/   # k8s/alerting/alert-receiver.yaml
+            send_resolved: true    # also tell us when the alert is over
+    # An alert with severity "critical" hides ("inhibits") the "warning" alert of the same name.
+    inhibit_rules:
+      - source_matchers: ['severity="critical"']
+        target_matchers: ['severity="warning"']
+        equal: [alertname]
+    templates: []
 
 grafana:
   adminPassword: lab-admin   # lab-only password
@@ -9,6 +41,54 @@ grafana:
     nodePort: 30030          # http://localhost:3000
   persistence:
     enabled: false
+  # Dashboards as code (Lab 4). A small helper container next to Grafana (the "sidecar") watches for
+  # ConfigMaps with the label grafana_dashboard: "1" and loads the JSON inside them as dashboards.
+  # The annotation grafana_folder on a ConfigMap picks the Grafana folder.
+  # Our dashboards: k8s/monitoring/dashboards/
+  sidecar:
+    dashboards:
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+    # Exemplars (Lab 6): on the Prometheus data source, turn the exemplar label "trace_id" into a link
+    # to that trace in Tempo (the data source with uid "tempo", below).
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id
+        urlDisplayLabel: View trace
+  # Loki as a second data source (Lab 5), with a fixed uid so links can use /explore?...datasource=loki.
+  # Before Lab 5 Loki is not installed, so this data source shows an error if you test it. That is expected.
+  # Tempo as a third data source (Lab 6). Before Lab 6 Tempo is not installed: the same applies.
+  # In these settings "$$" stands for a plain "$" (a single "$" would be read as an environment variable).
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.logging.svc:3100
+      jsonData:
+        maxLines: 1000
+        # Log line -> trace (Lab 6): find "trace_id" in an AskDocs log line and link it to the trace in Tempo.
+        derivedFields:
+          - name: trace_id
+            matcherRegex: '"trace_id": "(\w+)"'
+            datasourceUid: tempo
+            url: '$${__value.raw}'
+            urlDisplayLabel: View trace
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.tracing.svc:3200
+      jsonData:
+        # Trace -> logs (Lab 6): a "Logs for this span" link that runs this LogQL query in Loki.
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          customQuery: true
+          query: '{app="askdocs"} | json | trace_id="$${__trace.traceId}"'
 
 prometheus:
   prometheusSpec:
@@ -18,6 +98,8 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
+    # Exemplars (Lab 6): keep the trace IDs that AskDocs attaches to its latency histogram.
+    enableFeatures: [exemplar-storage]
     resources:
       requests: {cpu: 200m, memory: 512Mi}
       limits: {memory: 1536Mi}

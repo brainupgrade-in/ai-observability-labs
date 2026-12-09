@@ -1,0 +1,69 @@
+# OpenTelemetry Collector values for the lab (Lab 6). The Collector receives spans from AskDocs,
+# processes them and sends them to Tempo.
+# Chart: open-telemetry/opentelemetry-collector 0.184.3 (Collector 0.166.0).
+# Full list of settings: helm show values opentelemetry-collector --repo https://open-telemetry.github.io/opentelemetry-helm-charts --version 0.184.3
+fullnameOverride: otel-collector   # the Service is otel-collector.tracing.svc
+mode: deployment                   # one pod; a DaemonSet (one per node) is for collecting node data
+replicaCount: 1
+
+image:
+  # The "core" Collector build: the standard components only (such as otlp, memory_limiter, batch, debug).
+  # Smaller than the "contrib" build, which has hundreds of extra components.
+  repository: otel/opentelemetry-collector     # Docker Hub
+  tag: 0.166.0
+command:
+  name: otelcol                                # the program name inside the core image
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}          # the chart also sets GOMEMLIMIT to 80% of this
+
+# Open only the ports we use: OTLP in (gRPC 4317, HTTP 4318) and the Collector's own metrics (8888).
+ports:
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+  metrics: {enabled: true}
+# Prometheus scrapes the Collector's own metrics, such as otelcol_receiver_accepted_spans.
+serviceMonitor:
+  enabled: true
+
+# The pipeline. Data flows: receivers -> processors -> exporters.
+# Our settings are merged into the chart's defaults. "null" removes a default we do not use.
+config:
+  receivers:
+    otlp: {}                       # OTLP over gRPC and HTTP (endpoints come from the chart defaults)
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  processors:
+    # 1. memory_limiter: refuse new data when the Collector is close to its memory limit,
+    #    instead of crashing. Always the first processor.
+    memory_limiter:
+      check_interval: 5s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    # 2. batch: group spans into batches before sending. Fewer, larger requests to Tempo.
+    batch:
+      timeout: 5s
+      send_batch_size: 512
+  exporters:
+    # Send traces to Tempo over OTLP gRPC. No TLS inside the lab cluster.
+    # "otlp_grpc" is the exporter type (older Collectors called it "otlp"), "/tempo" is our name for this copy of it.
+    otlp_grpc/tempo:
+      endpoint: tempo.tracing.svc:4317
+      tls:
+        insecure: true
+    # Also write one short line per batch to the Collector's own log, so you can see spans arrive.
+    debug:
+      verbosity: basic
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_grpc/tempo, debug]
+      # This lab sends only traces. Remove the chart's default metrics and logs pipelines.
+      metrics: null
+      logs: null

@@ -29,7 +29,7 @@ one for LiteLLM and one for AskDocs (`k8s/monitoring/servicemonitors.yaml`).
    kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090
    ```
 
-   Go to http://localhost:9090 > **Status** > **Targets**. Find `askdocs` and `litellm`. Both should be **UP**.
+   Go to http://localhost:9090 > **Status** > **Target health**. Find `askdocs` and `litellm`. Both should be **UP**.
    A new ServiceMonitor can take 1–2 minutes to appear.
 
 3. Make sure the simulated users are running (`make load-on`), so there is data to look at.
@@ -42,7 +42,7 @@ Run each query in the Prometheus **Query** page. Use the **Table** tab.
 |---|---|
 | `litellm_input_tokens_metric_total` | Tokens the model **read**, one line per label set. This is a **counter**: it only goes up. |
 | `sum by (end_user) (litellm_input_tokens_metric_total)` | Input tokens per user |
-| `sum by (end_user) (litellm_spend_metric_total)` | Spend in US dollars per user, at the made-up lab price of $1 per million input tokens |
+| `sum by (end_user) (litellm_spend_metric_total)` | Spend in US dollars per user, at made-up lab prices ($1 per million input tokens for the `small` model) |
 | `litellm_in_flight_requests` | Requests the gateway is working on right now. This is a **gauge**: it goes up and down. |
 | `askdocs_request_duration_seconds_bucket` | How long answers take, as a **histogram**: a count of answers per time bucket |
 

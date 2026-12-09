@@ -1,0 +1,113 @@
+# ClickHouse for Langfuse (Lab 7). Langfuse keeps traces, observations and scores in ClickHouse,
+# a column database built for fast counts and sums over many rows.
+#
+# The Langfuse chart can also install ClickHouse, but only through the ClickHouse operator plus a
+# "Keeper" cluster: more pods and more memory than a laptop lab can spare. So we run ONE plain
+# ClickHouse pod here, from the official Docker Hub image, and point Langfuse at it
+# (k8s/langfuse/values.yaml: clickhouse.deploy false, clickhouse.host clickhouse).
+#
+# Langfuse v4 needs ClickHouse 25.12 or newer: https://langfuse.com/self-hosting/deployment/infrastructure/clickhouse
+# The password is created by `make langfuse` (Secret clickhouse-auth). It is never stored in Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-config
+  namespace: langfuse
+data:
+  # Settings for a small machine. Files in config.d/ are merged into the server's main config.
+  low-memory.xml: |
+    <clickhouse>
+      <!-- Turn off system log tables that Langfuse never reads. They cost memory and disk.
+           From https://langfuse.com/self-hosting/configuration/scaling -->
+      <trace_log remove="1"/>
+      <text_log remove="1"/>
+      <opentelemetry_span_log remove="1"/>
+      <asynchronous_metric_log remove="1"/>
+      <metric_log remove="1"/>
+      <latency_log remove="1"/>
+      <processors_profile_log remove="1"/>
+      <query_metric_log remove="1"/>
+      <!-- Smaller caches. The defaults are sized for servers with many GB of RAM. -->
+      <mark_cache_size>134217728</mark_cache_size>            <!-- 128 MB -->
+      <index_mark_cache_size>33554432</index_mark_cache_size> <!-- 32 MB -->
+      <uncompressed_cache_size>16777216</uncompressed_cache_size>
+      <primary_index_cache_size>33554432</primary_index_cache_size>
+      <!-- Stay below the pod's memory limit: refuse a query instead of being killed. -->
+      <max_server_memory_usage_to_ram_ratio>0.75</max_server_memory_usage_to_ram_ratio>
+      <!-- Log warnings and errors to the pod log (kubectl logs), not to files. -->
+      <logger><level>warning</level><console>1</console></logger>
+    </clickhouse>
+  # Turn off the query profiler: it samples every query and fills memory with stack traces.
+  profiler.xml: |
+    <clickhouse>
+      <profiles>
+        <default>
+          <query_profiler_real_time_period_ns>0</query_profiler_real_time_period_ns>
+          <query_profiler_cpu_time_period_ns>0</query_profiler_cpu_time_period_ns>
+          <max_threads>2</max_threads>
+        </default>
+      </profiles>
+    </clickhouse>
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  namespace: langfuse
+  labels: {app: clickhouse}
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector:
+    matchLabels: {app: clickhouse}
+  template:
+    metadata:
+      labels: {app: clickhouse}
+    spec:
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:26.8.36.3   # same version the Langfuse chart 2.4.0 uses
+          env:
+            # The image's start script sets the password of the "default" user from these variables.
+            - name: CLICKHOUSE_USER
+              value: default
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: clickhouse-auth, key: password}
+            - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
+              value: "1"
+          ports:
+            - {name: http, containerPort: 8123}    # HTTP API: Langfuse reads and writes here
+            - {name: native, containerPort: 9000}  # native protocol: Langfuse runs its migrations here
+          readinessProbe:
+            httpGet: {path: /ping, port: 8123}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+            - {name: config, mountPath: /etc/clickhouse-server/config.d/low-memory.xml, subPath: low-memory.xml}
+            - {name: config, mountPath: /etc/clickhouse-server/users.d/profiler.xml, subPath: profiler.xml}
+      volumes:
+        - name: config
+          configMap: {name: clickhouse-config}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 5Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  namespace: langfuse
+  labels: {app: clickhouse}
+spec:
+  selector: {app: clickhouse}
+  ports:
+    - {name: http, port: 8123, targetPort: 8123}
+    - {name: native, port: 9000, targetPort: 9000}
