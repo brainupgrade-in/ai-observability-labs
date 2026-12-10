@@ -17,7 +17,7 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker and t
 
 mem_gb=$(docker info --format '{{.MemTotal}}' | awk '{printf "%d", $1/1024/1024/1024}')
 if [ "$mem_gb" -lt 8 ]; then
-  echo "Warning: Docker has ${mem_gb} GB of memory. The labs need at least 8 GB."
+  echo "Warning: Docker has ${mem_gb} GB of memory. Labs 1 to 6 need at least 8 GB; Lab 7 and later need 11 GB."
 fi
 
 if kind get clusters 2>/dev/null | grep -qx aiobs; then

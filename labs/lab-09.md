@@ -195,7 +195,7 @@ sum by (api_key_alias) (rate(litellm_spend_metric_total[10m])) * 3600
    sum by (api_key_alias) (increase(litellm_proxy_total_requests_metric_total{route="/chat/completions", status_code="200"}[10m]))
    ```
 
-   Ours: `agent-status-bot` 491 tokens per model call, the humans 263–339. On the dashboard, the status bot's
+   Ours: `agent-status-bot` 491 tokens per model call, the humans 262–420. On the dashboard, the status bot's
    line goes up; the humans' lines stay flat.
 
 7. Write down the **before** values. You compare them with the fix in Part 4.
@@ -300,7 +300,7 @@ make the bot cheaper. That is Part 4.
 
 | Way | When it fits | In this lab |
 |---|---|---|
-| Remove wasted calls | A call whose answer you do not use, or a check that runs when nothing changed | (stretch idea: check a cheap signal first) |
+| Remove wasted calls | A call whose answer you do not use, or a check that runs when nothing changed | **Stretch task 1**: call the model only when the docs change |
 | Shrink the context | The prompt carries history or documents the call does not need | **Task 4**: a new session for each check |
 | Pick the right model | A simple task runs on an expensive model | Task 2: `premium` to `small` |
 | Cache | The same question is asked again and again | not used here |
@@ -352,7 +352,39 @@ and the budget $2 per day.
    story on the `agent-status-bot` lines: spend drops when it moves to `small`, refusals follow, and then the
    prompt size falls to the humans' level after the fix.
 
-## Stretch task
+## Stretch task 1: remove the call
+
+After Task 4 the bot is cheap, but its call still checks nothing: every run reads 281 tokens and writes "OK".
+The best cut is to not make the call. Check a cheap signal first, and call `/ask` only when it changes.
+
+Here the signal is a docs version in an environment variable, `DOCS_VERSION`. In a real system it could be the
+`resourceVersion` of the docs ConfigMap, or the time the docs were last published.
+
+1. In `status_bot()` in `apps/loadgen/loadgen.py`, remember the version the bot checked last, and skip the call
+   when it is the same. One way:
+
+   ```python
+   def status_bot() -> None:
+       last_version = None
+       while True:
+           version = os.environ.get("DOCS_VERSION", "1")
+           if version == last_version:  # nothing changed: no model call
+               time.sleep(BOT_INTERVAL)
+               continue
+           last_version = version
+           payload = ...  # the rest of the loop as before
+   ```
+
+2. Run `make loadgen-redeploy`, then the Terminal 4 command again. You see **one** status-bot line, then none.
+3. "Publish" new docs: `kubectl -n askdocs set env deploy/loadgen DOCS_VERSION=2`. Its pod restarts
+   (run the Terminal 4 command again) and the bot checks once more, then stays quiet.
+4. After 10 minutes, the Task 1 query shows `agent-status-bot` at about $0 per hour. A cap or a smaller prompt makes
+   a useless call cheaper. Removing it makes it free.
+
+To undo it: `kubectl -n askdocs set env deploy/loadgen DOCS_VERSION-`, then `make lab-9-solution`. It puts back the
+Task 4 version of `loadgen.py` and redeploys it. (`git checkout apps/loadgen/loadgen.py` would also undo your Task 4 fix.)
+
+## Stretch task 2: cap a new agent before it runs
 
 Cap an agent **before** it runs. In Lab 8, `make spike-on` started 2 "batch-job" agents on the expensive model
 `large`. Give `batch-job` its own key that may use only `small`, with $0.50 per day:
@@ -430,7 +462,7 @@ PromQL: Prometheus **Query** page.
 | Status bot input tokens per run (2 model calls), growing | 281, 281, 499, 649, 799, 949, 1,099, 1,249, 1,399, then 1,549 and 1,561 (flat) | `kubectl -n askdocs logs deploy/loadgen \| grep status-bot` | 06:50–07:08 |
 | Spend per hour, per key | `agent-status-bot` $0.139; humans $0.017–0.029 | `sum by (api_key_alias) (rate(litellm_spend_metric_total[10m])) * 3600` | 06:50–07:00 |
 | Spend per hour, per team | `agents` $0.139; `support` $0.121 | `sum by (team_alias) (rate(litellm_spend_metric_total[10m])) * 3600` | 06:50–07:00 |
-| Input tokens per model call, per key | `agent-status-bot` 491; humans 263–339 | `sum by (api_key_alias) (increase(litellm_input_tokens_metric_total[10m])) / sum by (api_key_alias) (increase(litellm_proxy_total_requests_metric_total{route="/chat/completions", status_code="200"}[10m]))` | 06:50–07:00 |
+| Input tokens per model call, per key | `agent-status-bot` 491; humans 262–420 | `sum by (api_key_alias) (increase(litellm_input_tokens_metric_total[10m])) / sum by (api_key_alias) (increase(litellm_proxy_total_requests_metric_total{route="/chat/completions", status_code="200"}[10m]))` | 06:50–07:00 |
 | First refusal by the allow-list | 7 s after Task 2: `REFUSED 403 The requested model 'premium' is not available for this API key ...` | Terminal 4 | 07:00:27 |
 | Refused calls, allow-list | 3.1 (`ModelAccessDeniedProxyException`) | `sum by (api_key_alias, exception_class) (increase(litellm_proxy_failed_requests_metric_total[5m]))` | 06:58:30–07:03:30 |
 | AskDocs questions by status | `ok` 12.6, `refused` 3.1 | `sum by (status) (increase(askdocs_requests_total[5m]))` | 06:58:30–07:03:30 |

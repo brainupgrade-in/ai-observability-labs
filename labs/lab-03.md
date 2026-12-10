@@ -61,7 +61,7 @@ sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route="/ch
 ```
 
 Which user sends the biggest prompt per call? Run the query again in 10 minutes. Is that number going up for one user?
-Write down your answer. Section 9 explains it.
+Write down your answer. It may have stopped growing already. Lecture 3.6 explains why, and Section 9 fixes it.
 
 ## Part 3: Where does the time go?
 

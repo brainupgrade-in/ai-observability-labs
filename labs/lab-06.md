@@ -220,7 +220,7 @@ Open http://localhost:3000 (`admin` / `lab-admin`) and go to **Explore**. At the
 **Task 1: add `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` to each `chat` span.**
 
 1. Open `apps/askdocs/app/agent.py`. Find the comment `Lab 6, task 1` in the function `call_model`.
-2. Below the comment, add these 2 lines, with the same indent as the comment (12 spaces). `span` is the model call
+2. Replace the comment with these 2 lines, with the same indent as the comment (12 spaces). `span` is the model call
    span, and `usage` already holds the token counts:
 
    ```python
@@ -361,7 +361,8 @@ Stuck? Run `make lab-6-solution`.
 4. Answer:
    - Which step takes most of the time in a slow question: a model call or a tool call?
    - Look at `gen_ai.usage.input_tokens` on the slow `chat` span. Is the prompt large? If not, what else could
-     make one model call slow? (Hint: open 2 other slow traces from the same minute. One CPU runs every model call.)
+     make one model call slow? (Hint: open 2 other slow traces from the same minute. One Ollama pod runs one model call at a time; the others
+     wait in a queue.)
    - Do failed `search_docs` calls make questions slower? By how much?
    - Run `{ span.gen_ai.request.model = "premium" }` (the status bot). Open an old and a new trace.
      Which attribute grows over time, and why? (Hint: Lab 3.)
@@ -370,7 +371,8 @@ Stuck? Run `make lab-6-solution`.
 
 The slowest question in our run took 19.8 s. Its second `chat small` call took 13.7 s: 69% of the question.
 It read only 222 input tokens, so the prompt was not the reason. During those 13.7 s, the model calls of
-2 other questions were running at the same time. One small CPU model server shares its time between them.
+2 other questions were ahead of it. The one model server runs one call at a time, so this call waited in the queue
+before it ran.
 The slow step is **waiting for the model**, not the code. The fix is more model capacity, or fewer and smaller calls
 (Section 9).
 

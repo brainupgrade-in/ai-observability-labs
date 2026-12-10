@@ -230,6 +230,7 @@ AskDocs knows 2 reasons:
 **Task 1: add the field `error` to the tool call log line.**
 
 1. Open `apps/askdocs/app/tools.py`. Find the comment `Lab 5, task 1` in the function `_log_tool`.
+   The span lines at the top of `_log_tool` are for Lab 6 (tracing). Leave them as they are.
 2. Add one argument to the `log_event(...)` call: `error=error`. The variable `error` already holds the reason
    code, or `None` when the call worked. `log_event` leaves out fields that are `None`.
 3. Rebuild and redeploy:
@@ -274,7 +275,8 @@ Is one user hit much more than the others? Why could `status-bot` be on top? (Hi
 
 ## Stretch task
 
-Ollama writes one plain-text access line (it starts with `[GIN]`) for every model call. Nobody reads them.
+Ollama writes one plain-text access line (it starts with `[GIN]`) for every HTTP request it gets, model calls
+included. Nobody reads them. They are only a small part of Ollama's lines; most of the rest is the model server's own output.
 
 1. Count them in Explore:
 
@@ -351,7 +353,7 @@ Run the LogQL in Grafana **Explore** with the **Loki** data source, query type *
 | Same, from the gateway metric (Prometheus) | `status-bot` 9,934; humans 2,178–3,365 | `sum by (end_user) (increase(litellm_input_tokens_metric_total[10m]))` | 10 min |
 | p95 time of one model call, by model | `small` 13.9 s, `premium` 12.8 s | `quantile_over_time(0.95, {app="askdocs"} \| json \| event="model_call" \| unwrap duration_ms [10m]) by (model)` | 10 min |
 | Log lines stored, by app | `ollama` 4,267; `loki` 377; `litellm` 188; `askdocs` 170; all others below 130 | `sort_desc(sum by (app) (count_over_time({namespace=~".+"}[10m])))` | 10 min |
-| Ollama `[GIN]` access lines | 180 (about 1 per model call) | `sum(count_over_time({app="ollama"} \|= "[GIN]" [10m]))` | 10 min |
+| Ollama `[GIN]` access lines | 180 (one per HTTP request to Ollama, model calls included) | `sum(count_over_time({app="ollama"} \|= "[GIN]" [10m]))` | 10 min |
 | AskDocs log size | 127 KB | `sum(bytes_over_time({app="askdocs"}[1h]))` | 1 hour |
 
 In the table, `\|` is the pipe sign `|`. Type a plain `|` in Grafana.

@@ -86,7 +86,22 @@ you --> AskDocs (agent) --> LiteLLM (gateway) --> Ollama (model on your CPU)
 
 - Which number is bigger in every answer: `tokens_in` or `tokens_out`? Why do you think that is?
 - Look at the `tokens_in` values for `status-bot` over time. Write down what you notice. We come back to it in Section 9.
+  It may look flat at first: the first runs often show `in=281` and `tools=[]`. Check again after 15 minutes:
+  ```bash
+  kubectl -n askdocs logs deploy/loadgen | grep status-bot | tail -5
+  ```
 - Right now, how would you find out which user made the most model calls today? (You can't yet. That is what the rest of the course builds.)
+
+## Try it: find one question in the logs
+
+Ask one more question as a different user, then find it in the AskDocs logs (Lecture 1.3 shows this):
+
+```bash
+ASK_USER=ravi make ask Q='Can I get a refund?'
+kubectl -n askdocs logs deploy/askdocs | grep '"user": "ravi"' | grep '"event": "request"'
+```
+
+How many model calls did it make, and how many tokens did it read? They match the reply from `make ask`.
 
 ## If something goes wrong
 
@@ -94,5 +109,5 @@ you --> AskDocs (agent) --> LiteLLM (gateway) --> Ollama (model on your CPU)
 |---|---|
 | `ollama` stays `0/1` for more than 10 minutes | The model download is slow or failed. Run `kubectl -n askdocs logs deploy/ollama`. |
 | `make ask` returns nothing | Check that port 8080 is free, then run `make status`. |
-| Answers take more than 60 s | Your CPU is busy. Run `make load-off` and try again. |
-| Pods are `OOMKilled` | Give Docker at least 8 GB of memory (Docker Desktop > Settings > Resources). |
+| Answers take more than 2 minutes | Your CPU is busy. Run `make load-off` and try again. With the load on, 30 to 80 s per answer is normal on a laptop. |
+| Pods are `OOMKilled` | Give Docker at least 11 GB of memory (Lab 7 needs about 10 GB). Docker Desktop > Settings > Resources; on Windows WSL 2, set it in `.wslconfig`. |

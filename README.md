@@ -9,6 +9,7 @@ alerts and token-cost control, one lab at a time.
 
 - A laptop with **16 GB RAM** (give Docker at least 11 GB: Lab 7 with Langfuse peaks at about 10 GB) and about 10 GB of free disk.
 - Docker, [kind](https://kind.sigs.k8s.io/), kubectl, Helm and make.
+- curl and python3 (`make ask` uses them to send a question and print the reply).
 - **No GPU and no paid API key.** The model runs on your CPU with Ollama.
 
 ## Start

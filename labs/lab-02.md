@@ -42,7 +42,7 @@ Run each query in the Prometheus **Query** page. Use the **Table** tab.
 |---|---|
 | `litellm_input_tokens_metric_total` | Tokens the model **read**, one line per label set. This is a **counter**: it only goes up. |
 | `sum by (end_user) (litellm_input_tokens_metric_total)` | Input tokens per user |
-| `sum by (end_user) (litellm_spend_metric_total)` | Spend in US dollars per user, at made-up lab prices ($1 per million input tokens for the `small` model) |
+| `sum by (end_user) (litellm_spend_metric_total)` | Spend in US dollars per user, at made-up lab prices ($1 per million input tokens and $5 per million output tokens for the `small` model) |
 | `litellm_in_flight_requests` | Requests the gateway is working on right now. This is a **gauge**: it goes up and down. |
 | `askdocs_request_duration_seconds_bucket` | How long answers take, as a **histogram**: a count of answers per time bucket |
 
@@ -107,4 +107,4 @@ That is why, in your own counters, you used a `tool` label (2 values) and **no**
 | `litellm` target is DOWN with `401` | The ServiceMonitor must send the gateway key. Check `authorization` in `servicemonitors.yaml`. |
 | A target is missing | Check that the Service has the label `app: <name>` and a port named `http`. |
 | Your new metric does not appear | Wait 10 seconds after `make askdocs-redeploy`, ask a question, then check `kubectl -n askdocs logs deploy/askdocs`. |
-| Grafana or Prometheus pods are Pending | Docker needs more memory. Give it at least 8 GB. |
+| Grafana or Prometheus pods are Pending | Docker needs more memory. Give it at least 11 GB. |

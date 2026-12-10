@@ -2,7 +2,8 @@
 
 **Goal:** turn metrics into alerts. Route and group them in Alertmanager, write SLO alerts for latency, errors
 and answer quality, alert on token burn rate and on a budget forecast, then create a cost-spike alert and see it fire.
-**Time:** about 60 minutes, plus 10 minutes of load before you start. The cost spike takes 25 minutes of it.
+**Time:** about 2 hours of wall time: 1 hour of load before Part 4 (you work on Parts 1 to 3 during it), 25 minutes
+of spike, then up to 1 hour for the budget alert to resolve.
 
 ## What you will build
 
@@ -27,7 +28,7 @@ New in this lab:
 
 | Part | What it is | File |
 |---|---|---|
-| Alertmanager | Pod `alertmanager-monitoring-kube-prometheus-alertmanager-0`, image `quay.io/prometheus/alertmanager:v0.35.1` (from the chart) | `k8s/monitoring/values.yaml`, section `alertmanager` |
+| Alertmanager config (routes, receiver, inhibit rule) | Installed since Lab 2, used from this lab on. Pod `alertmanager-monitoring-kube-prometheus-alertmanager-0`, image `quay.io/prometheus/alertmanager:v0.35.1` (from the chart) | `k8s/monitoring/values.yaml`, section `alertmanager` |
 | Alert receiver | Pod `alert-receiver-...`, image `python:3.12.16-slim`, a 30-line Python web server | `k8s/alerting/alert-receiver.yaml` |
 | SLO rules | Recording rules for the bad share of questions, and 3 burn-rate alerts | `k8s/alerting/slo-rules.yaml` |
 | Cost rules | Spend per hour, token burn rate, budget forecast, and 2 alerts. You add a third. | `k8s/alerting/cost-rules.yaml` |
@@ -66,14 +67,17 @@ kubectl -n monitoring logs deploy/alert-receiver -f
 Terminal 4 shows `alert-receiver: waiting for Alertmanager on port 8080`. It stays quiet until an alert of
 ours fires.
 
-**Wait 10 minutes** so the new rules have data.
+**Wait 10 minutes** so the new rules have data. Then work on Parts 1 to 3 while the load runs. Start Part 4
+only after about 1 hour of load, once you have checked your budgets (end of Part 3).
 
 In this lab you run `amtool`, the Alertmanager command line tool. It is inside the Alertmanager pod.
-Make a short name for it in your first terminal:
+Make a short name for it in your first terminal, a shell function `am` (it works in bash and in zsh):
 
 ```bash
-AM="kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager -- amtool --alertmanager.url=http://localhost:9093"
+am() { kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager -- amtool --alertmanager.url=http://localhost:9093 "$@"; }
 ```
+
+A new terminal does not know `am`: run this line again there.
 
 ## Part 1: Alertmanager basics: route, group and silence
 
@@ -93,7 +97,7 @@ AM="kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmana
 2. Show the routing tree:
 
    ```bash
-   $AM config routes show
+   am config routes show
    ```
 
    You should see:
@@ -108,8 +112,8 @@ AM="kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmana
 3. Test where an alert would go, without sending one:
 
    ```bash
-   $AM config routes test team=askdocs alertname=CostSpike
-   $AM config routes test alertname=Watchdog
+   am config routes test team=askdocs alertname=CostSpike
+   am config routes test alertname=Watchdog
    ```
 
    You should see `askdocs-team`, then `null`.
@@ -121,7 +125,7 @@ AM="kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmana
 5. List the active alerts from the command line:
 
    ```bash
-   $AM alert query
+   am alert query
    ```
 
    You should see `Watchdog`, `active`.
@@ -256,7 +260,8 @@ The budget alerts above react slowly: they use a 1-hour pace. You also want a fa
 3. In Prometheus > **Alerts**, type `CostSpike` in the filter. Within 1 minute you see `CostSpike`, green
    (`INACTIVE`).
 
-Stuck? Run `make lab-8-solution`. It applies the solution from `labs/solutions/lab-08/cost-rules.yaml`.
+Stuck? Run `make lab-8-solution`. It applies the solution from `labs/solutions/lab-08/cost-rules.yaml`. It also puts back
+the file's budgets ($15 and 6 million), so raise them again as in Part 3, then apply the file.
 
 **Task 2: trigger the spike and watch the alert fire.**
 
@@ -303,11 +308,11 @@ The spike does more than cost money. What we saw:
 | 4 min | `CostSpike` fires | Spend per hour jumped from about $0.40 to $3–5 |
 | 10 min | `DailyBudgetForecast` fires | The 1-hour pace (about $0.95 per hour by then) × 24 is above the $15 budget |
 | 20 min | `AskDocsLatencySLOBurn` (warning) fires | The batch jobs keep the model busy. The users' questions wait in a queue: many take over 45 s. |
-| 20 min | `CostSpike` **resolves**, while the spike still runs | The last hour now holds 20 minutes of spike. Its average rose to $1.30, so "more than 2 times the last hour" is no longer true. |
+| 20 min | `CostSpike` **resolves**, while the spike still runs | The last hour now holds 20 minutes of spike. Its average rose to $1.34, so 2 × $1.34 = $2.67 was above the 5-minute pace of $2.63: "more than 2 times the last hour" is no longer true. |
 | never (in our run) | `TokenBurnRateHigh` stays green | The spike lasted only 20 minutes. The 5-minute token burn rate went above 1, but the 1-hour burn rate stayed under 1, and the alert needs both. The cost rose mainly because of the **price** of `large`. |
 
 In an earlier, longer test the latency alert also fired with severity `critical`, after 25 minutes. Alertmanager
-then sent only the critical alert, and `$AM alert query --inhibited` listed the warning as `suppressed`. That is the
+then sent only the critical alert, and `am alert query --inhibited` listed the warning as `suppressed`. That is the
 inhibit rule from Part 1 at work. If it happens to you, run that command and look.
 
 So a **relative** alert (compared with the last hour) is fast, but it ends when the spike becomes the new
@@ -323,7 +328,7 @@ Alertmanager just does not send it.
 8. Add a silence for 1 hour:
 
    ```bash
-   $AM silence add alertname=AskDocsLatencySLOBurn --duration=1h --author=you --comment="Slow because of the batch jobs. Fixing the cause."
+   am silence add alertname=AskDocsLatencySLOBurn --duration=1h --author=you --comment="Slow because of the batch jobs. Fixing the cause."
    ```
 
    It prints the silence ID, for example `38c1dc1f-788b-4d25-aa97-1cbcb86f52b4`.
@@ -331,13 +336,16 @@ Alertmanager just does not send it.
 9. Check it:
 
    ```bash
-   $AM silence query
-   $AM alert query
-   $AM alert query --silenced
+   am silence query
+   am alert query
+   am alert query --silenced
    ```
 
    The first command lists your silence. In the second list, `AskDocsLatencySLOBurn` is gone. The third list shows
    it, with the state `suppressed`. In Alertmanager > **Silences** you see the same silence, and you can expire it there.
+
+   If the latency alert is not firing yet, the second and third lists do not show it: that is fine. The silence
+   still applies when the alert fires. Check Prometheus > **Alerts** (filter `AskDocsLatency`) to see its state.
 
    You can also make a silence in the UI: **New Silence** (top right), add the matcher, the duration and a
    comment, then **Create**.
@@ -359,7 +367,7 @@ Alertmanager just does not send it.
 11. Remove the silence before you leave (a forgotten silence hides the next real problem):
 
     ```bash
-    $AM silence expire $($AM silence query -q)
+    am silence expire $(am silence query -q)
     ```
 
 ## Stretch task
@@ -394,11 +402,11 @@ the last 30 minutes of `v` and returns its value 1 hour from now.
 | Problem | Fix |
 |---|---|
 | `make lab-8` stops at `Waiting for 1 pods to be ready` | Check `kubectl get pods -A`. If a pod is `Pending` or `OOMKilled`, Docker needs more memory. Check `docker stats --no-stream aiobs-control-plane`. |
-| `$AM ...` says `pods "alertmanager-monitoring-kube-prometheus-alertmanager-0" not found` | Alertmanager is not installed. Run `make lab-2`, then `make lab-8` again. |
-| `$AM ...` says `command not found` or `exec: "--": ...` | `AM` is not set in this terminal. Run the `AM=...` line from the Start step again. |
+| `am ...` says `pods "alertmanager-monitoring-kube-prometheus-alertmanager-0" not found` | Alertmanager is not installed. Run `make lab-2`, then `make lab-8` again. |
+| `am ...` says `command not found` | `am` is not defined in this terminal. Run the `am() { ... }` line from the Start step again. |
 | `CostSpike` is not in Prometheus > **Alerts** | Check the indent in `cost-rules.yaml` (the alert starts with 8 spaces and `- alert:`), then apply it again. Check **Status** > **Rule health** for an error. |
 | `CostSpike` stays green after 10 minutes | Is the spike on? `kubectl -n askdocs logs deploy/loadgen \| grep batch-job` must show answers. Check `job:litellm_spend_usd_per_hour:rate5m`: it must rise. If the last hour had a spike too, the 1-hour pace is already high: run `make spike-off`, wait 1 hour, then try again. |
-| The alert is red in Prometheus, but Terminal 4 shows nothing | Is the label `team: askdocs` on the alert? Test the route: `$AM config routes test team=askdocs alertname=CostSpike`. Also, `logs -f` stops when the receiver pod restarts: run the Terminal 4 command again. |
+| The alert is red in Prometheus, but Terminal 4 shows nothing | Is the label `team: askdocs` on the alert? Test the route: `am config routes test team=askdocs alertname=CostSpike`. Also, `logs -f` stops when the receiver pod restarts: run the Terminal 4 command again. |
 | `DailyBudgetForecast` or `TokenBurnRateHigh` is yellow or red without a spike | Your budgets are below your normal use. Check `job:litellm_spend_usd:forecast24h` and `job:litellm_token_budget:burn_rate1h`, then raise the budgets as Part 3 says (we used $20 and 8,000,000). |
 | A latency SLO alert fires without a spike | Your laptop is slower than ours. Check `job:askdocs_slow_requests:ratio_rate1h`. Use a bigger bucket, for example `le="60.0"`, in `k8s/alerting/slo-rules.yaml`. |
 | The model server restarts during the spike | Check `kubectl -n askdocs get pod -l app=ollama` (RESTARTS) and `docker stats`. Start the spike with 1 batch job instead of 2: `kubectl -n askdocs set env deploy/loadgen SPIKE_JOBS=1`. |
@@ -409,7 +417,7 @@ the last 30 minutes of `v` and returns its value 1 hour from now.
 
   ```bash
   make spike-off
-  $AM silence expire $($AM silence query -q)
+  am silence expire $(am silence query -q)
   ```
 
 - To go back to the start of this lab, put the starter rules back:
@@ -448,8 +456,8 @@ PromQL: Prometheus **Query** page. Times of notifications: Terminal 4 (UTC).
 | `CostSpike` resolved | 04:35:10, while the spike still ran (5 min pace $2.6, 1 h pace $1.34) | Terminal 4, the 2 recording rules | 20 min after `spike-on` |
 | `TokenBurnRateHigh` | did not fire; the 1-hour burn rate stayed at 0.89–0.92 against our first budget of 5 million (0.74–0.77 against 6 million) | `job:litellm_token_budget:burn_rate1h` | 04:15–04:35 |
 | `DailyBudgetForecast` after the spike | sent again at 05:24:40, 1 hour after the first message (`repeat_interval: 1h`); resolved at 05:32:40 | Terminal 4 | 50 and 58 min after `spike-off` |
-| Silence | `amtool silence add` printed the ID; `alert query --silenced` showed `AskDocsLatencySLOBurn` as `suppressed` | `$AM ...` (Task 3) | 04:34:52 |
-| Inhibit (earlier test, `premium` spike, 25 min) | `AskDocsLatencySLOBurn` critical sent at 02:56:19; the warning listed as `suppressed` by `alert query --inhibited` | Terminal 4, `$AM alert query --inhibited` | 2026-12-09 02:31–02:56 |
+| Silence | `amtool silence add` printed the ID; `alert query --silenced` showed `AskDocsLatencySLOBurn` as `suppressed` | `am ...` (Task 3) | 04:34:52 |
+| Inhibit (earlier test, `premium` spike, 25 min) | `AskDocsLatencySLOBurn` critical sent at 02:56:19; the warning listed as `suppressed` by `alert query --inhibited` | Terminal 4, `am alert query --inhibited` | 2026-12-09 02:31–02:56 |
 
 Notes:
 - Memory: the kind node used 9.3 GiB at the end of Lab 7 (with Langfuse). In Lab 8 it used 8.0–8.7 GiB under

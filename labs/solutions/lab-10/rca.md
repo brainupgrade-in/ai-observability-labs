@@ -14,7 +14,7 @@ Finance reported that the AI bill for AskDocs "doubled overnight", with no new u
 |---|---|---|---|
 | Spend per hour (US dollars) | $0.145 | $0.22–0.29 (about 1.5–2.0 times) | `sum(rate(litellm_spend_metric_total[10m])) * 3600` at 08:52, and `[5m]` every 5 minutes from 09:07 to 09:22 |
 | Input tokens per minute | 1,529 | 3,645 (2.4 times) | `sum(rate(litellm_input_tokens_metric_total[10m])) * 60` at 08:52 and 09:13 |
-| Extra spend in total, until the fix | - | $0.04 in 31 minutes (night $0.108; the same 31 minutes at the normal pace $0.069) | `sum(increase(litellm_spend_metric_total[31m]))` at 09:23:21, compared with `sum(increase(litellm_spend_metric_total[15m]))` at 08:52 × 31/15 |
+| Extra spend in total, until the fix | - | $0.04 in 31 minutes (night $0.108; the same 31 minutes at the normal pace $0.067) | `sum(increase(litellm_spend_metric_total[31m]))` at 09:23:21, compared with `sum(increase(litellm_spend_metric_total[15m]))` at 08:52 × 31/15 |
 | Users affected | - | all 5 users (`user-asha` ... `user-eli`). Not the status bot. | per-key query in section 4 |
 
 Other effects: answers got much slower. p95 answer time went from 22 s to 102 s
@@ -46,7 +46,7 @@ Local time (IST).
 | Logs (LogQL) | `{app="askdocs"} \| json \| event="request" \| user="asha" \| line_format "{{.session}} in={{.tokens_in}} calls={{.model_calls}}"` | Last 1 hour | Before: a new `session` per question (`asha-1796...`), `in` 422–578. After: `session` is `asha` every time, and `in` grows 498, 976, 1,370, 1,642, 2,022, then stays at 1,800–2,017. |
 | Logs (LogQL) | `count(sum by (session) (count_over_time({app="askdocs"} \| json \| event="request" \| user!="status-bot" [10m])))` | 10 min, at 08:52 and 09:13 | 24 sessions before (one per question), 5 after (one per user). |
 | Traces (TraceQL) | `{ name = "chat small" } \| avg_over_time(span.gen_ai.usage.input_tokens) by (resource.service.version)` | 08:40–09:13, 5-minute steps | `1.0.0`: 258–277. `1.1.0`: 259, 505, 754, 892. |
-| Traces (one trace) | `{ resource.service.version = "1.1.0" && span.gen_ai.conversation.id = "asha" }`, trace `9918a7df...` at 09:07:57 | one question | The first `chat small` (before any tool runs) has 984 input tokens. A `1.0.0` trace of the same user at 08:47 has 275. The first call holds only the system prompt, the tools, the history and the question, so the extra 700 tokens are history. `gen_ai.conversation.id` = `asha`. |
+| Traces (one trace) | `{ resource.service.version = "1.1.0" && span.gen_ai.conversation.id = "asha" }`, trace `9918a7df...` at 09:07:57 | one question | The first `chat small` (before any tool runs) has 1,033 input tokens. A `1.0.0` trace of the same user at 08:51 has 275. The first call holds only the system prompt, the tools, the history and the question, so about 750 of the 1,033 tokens are history (the status bot's call, with no history, has 281). `gen_ai.conversation.id` = `asha`. |
 
 Suspects we ruled out:
 
@@ -73,8 +73,8 @@ answer at that time. In a repeat of the drill, 16 minutes after its rollback (10
 
 ## 7. Prevention
 
-- **An alert on prompt size, not only on dollars.** The Lab 8 cost alerts look for a fast spike or a daily
-  forecast above $15, and a slow step to 2 times a small bill hits neither. The new rule is in
+- **An alert on prompt size, not only on dollars.** The Lab 8 cost alerts look for a fast spike, a daily
+  forecast above $15 or a fast token burn, and a slow step to 2 times a small bill hits none of the three. The new rule is in
   `labs/solutions/lab-10/prompt-size-alert.yaml`. Alert when the mean prompt size of a gateway key is above 600
   input tokens per model call (normal: about 270) for 10 minutes. Its condition was true from 09:02 for all 5
   users. In a repeat of the drill, the alert fired 18 minutes after the release.

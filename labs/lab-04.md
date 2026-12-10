@@ -23,7 +23,7 @@ k8s/monitoring/dashboards/*.json  --kubectl apply -k-->  ConfigMaps (label grafa
 - **Dashboards as code** means the JSON file in Git is the source of truth. A change in the UI is lost
   unless you save it back to the file.
 
-New in this lab: the gateway has a second model name, `premium`. It runs the **same** local model, but the
+Reminder: the gateway has a second model name, `premium` (Lecture 3.3). It runs the **same** local model, but the
 made-up price is 3 times higher ($3 per 1M input tokens, $15 per 1M output tokens). The `status-bot` uses it.
 This gives the token dashboard 2 models to compare. See `k8s/base/20-litellm.yaml`.
 
@@ -74,7 +74,7 @@ dashboards from `k8s/monitoring/dashboards/`. It takes 2–5 minutes.
 
 ## Part 2: The RED dashboard
 
-Open http://localhost:3000/d/askdocs-red. It has 3 rows:
+Open http://localhost:3000/d/askdocs-red. It has 3 sections (Grafana rows). The first holds the 4 stat panels and the 3 RED time series:
 
 | Row | Panels | Method |
 |---|---|---|
@@ -149,7 +149,7 @@ The token dashboard has spend, spend per user and tokens per user. You will add 
    ```
 
 4. Click **Run queries**. You should see one line per user.
-5. On the right, under **Suggestions**, click the first **Time series** picture. Then set **Title** to `Mean prompt size, by user`.
+5. On the right, under **Suggestions**, click **Line chart**. Then set **Title** to `Mean prompt size, by user`.
 6. Click **Back** (top right) to return to the dashboard. Stay in edit mode.
 
 **Task 2: spend by model.** Add a second panel in the same way, with this query and the title

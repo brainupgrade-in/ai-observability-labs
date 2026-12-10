@@ -46,7 +46,8 @@ Nothing new is installed in this lab. These parts are on:
 
 **Memory:** the same as Lab 9. The kind node used 8.7–9.3 GiB in our run (`docker stats --no-stream aiobs-control-plane`).
 
-**Do not read `scripts/drill.sh` before you have written your note.** It gives the answer away.
+**Find each fact with a query.** Do not take it from `scripts/drill.sh`: the note needs evidence that another
+person can run again.
 
 ## Start
 
@@ -95,10 +96,18 @@ kubectl -n askdocs logs deploy/loadgen -f
 
    Ours: each of the 5 users $0.021–0.029, `agent-status-bot` $0.016.
 
-3. Copy the 3 lines of `make spend`, and the time, into a text file. Keep the 5 user lines of step 2 too.
-   You need them for the note.
+3. Run the spend of the last 15 minutes, for the extra-spend sum in the note (Part 8):
 
-4. Start the night:
+   ```
+   sum(increase(litellm_spend_metric_total[15m]))
+   ```
+
+   Ours: $0.033.
+
+4. Copy the 3 lines of `make spend`, the result of step 3, and the time, into a text file. Keep the 5 user lines
+   of step 2 too. You need them for the note.
+
+5. Start the night:
 
    ```bash
    make drill
@@ -302,17 +311,17 @@ In **Explore**, pick the data source **Tempo**, click **TraceQL**, and set **Las
    ```
    POST /ask                         48.9 s
      invoke_agent AskDocs            48.9 s     gen_ai.conversation.id = asha
-       step model                    18.4 s
-         chat small                  18.4 s     gen_ai.usage.input_tokens = 984
-       step tools                     0 ms
-         execute_tool search_docs     0 ms
        step model                    30.5 s
          chat small                  30.5 s     gen_ai.usage.input_tokens = 1033
+       step tools                     0 ms
+         execute_tool search_docs     0 ms
+       step model                    18.4 s
+         chat small                  18.4 s     gen_ai.usage.input_tokens = 984
    ```
 
    The first model call happens **before** any tool runs. It has only the system prompt, the tool list, the
    chat history and the question. The status bot's call has the system prompt, the tools and a question, and no
-   history: 281 tokens. The question is short. So about 700 of the 984 tokens are **chat history**: the user's
+   history: 281 tokens. The question is short. So about 750 of the 1,033 tokens are **chat history**: the user's
    earlier questions, tool results and answers, sent again with every model call.
 
 4. Click **Related logs** on the trace (Lab 6). You see the log lines of this one question, with
@@ -327,8 +336,8 @@ In **Explore**, pick the data source **Tempo**, click **TraceQL**, and set **Las
 { resource.service.version = "1.0.0" && span.gen_ai.conversation.id =~ "asha-.*" }
 ```
 
-Ours (08:47): the first `chat small` had 275 input tokens, and `gen_ai.conversation.id` was a new ID,
-`asha-1796786467011237005`. In release `1.1.0`: 984 tokens, and the ID is `asha`.
+Ours (08:51): the first `chat small` had 275 input tokens, and `gen_ai.conversation.id` was a new ID,
+`asha-1796786467011237005`. In release `1.1.0`: 1,033 tokens, and the ID is `asha`.
 
 </details>
 
@@ -377,7 +386,17 @@ The release had 2 changes. The data shows which one cost the money:
 The quickest safe fix is a rollback: go back to release 1.0.0. A better feature can come later (see Prevention
 in the note).
 
-1. Roll back:
+1. Right before (or right after) the rollback, measure the spend of the whole night. In Prometheus, run this,
+   with `NN` = the minutes since `make drill` (ours: 31):
+
+   ```
+   sum(increase(litellm_spend_metric_total[NNm]))
+   ```
+
+   Write the result, the query and the time down. You need them for the Impact part of the note (Part 8).
+   Ours: $0.108 at 09:23.
+
+2. Roll back:
 
    ```bash
    make lab-10-solution
@@ -386,7 +405,7 @@ in the note).
    You should see `AskDocs runs release 1.0.0 (...)` and the 3 lines of `make spend`. The numbers are still
    high: they are the pace of the last 10 minutes, mostly before the fix.
 
-2. **Wait 15 minutes.** Slow questions from the night still finish in the first minutes after the rollback, and
+3. **Wait 15 minutes.** Slow questions from the night still finish in the first minutes after the rollback, and
    they count in the 10-minute window. Then run `make spend` again. Ours, 16 minutes after the rollback:
 
    ```
@@ -408,17 +427,21 @@ cp labs/capstone-rca-template.md my-rca.md
 ```
 
 Keep it to 1 page. Each claim in it needs a query, its time window and its result. Work out the extra spend:
-(spend during the night) − (normal spend per hour × hours of the night). The query
-`sum(increase(litellm_spend_metric_total[31m]))` gives the spend of the last 31 minutes, when you run it at the
-time of the rollback. Our night was 31 minutes long (08:52 to the rollback at 09:23).
+(spend of the night, Part 7 step 1) − (normal spend of the same minutes: the 15-minute spend of Part 1, step 3,
+× minutes of the night / 15). Ours: the night was 31 minutes (08:52 to the rollback at 09:23) and cost $0.108.
+At the evening pace, $0.033 × 31 / 15 = $0.067. So the incident cost about $0.04 extra.
+
+Missed the spend query at the rollback? In Prometheus, on the **Table** tab, set the **Evaluation time** to the
+time of your rollback, and run `sum(increase(litellm_spend_metric_total[NNm]))` again.
 
 Our note, with our numbers: `labs/solutions/lab-10/rca.md`. Read it **after** you have written yours.
 
 ## Stretch task
 
 No alert fired. The Lab 8 cost alerts look for a fast spike (`CostSpike`: the last 5 minutes cost 2 times the
-last hour) or a big daily forecast (`DailyBudgetForecast`: above $15 per day). A slow step to 2 times a small bill
-hits neither.
+last hour), a big daily forecast (`DailyBudgetForecast`: above $15 per day) or a fast token burn
+(`TokenBurnRateHigh`: the 1-hour and 5-minute burn rates both above 1; our 1-hour burn rate peaked at 0.71).
+A slow step to 2 times a small bill hits none of the three.
 
 Write an alert expression that is true when the mean prompt size of a gateway key is above 2 times its normal
 value. Take the normal value from Part 1 (ours: about 270, so the threshold is 600). Test it in Prometheus on the
@@ -502,12 +525,12 @@ More values from the night:
 | Value | Result | Query or command | Window |
 |---|---|---|---|
 | Spend per hour, 5-minute pace | 08:57 $0.070 (AskDocs restarting), 09:02 $0.197, 09:07 $0.287, 09:12 $0.219, 09:17 $0.242, 09:22 $0.220 | `sum(rate(litellm_spend_metric_total[5m])) * 3600` | 08:52–09:23 |
-| Spend of the night | $0.108 in 31 minutes; at the evening pace ($0.034 in 15 minutes) it would be $0.069, so $0.04 extra | `sum(increase(litellm_spend_metric_total[31m]))` at 09:23:21; `sum(increase(litellm_spend_metric_total[15m]))` at 08:52 | 08:52–09:23 |
+| Spend of the night | $0.108 in 31 minutes; at the evening pace ($0.033 in 15 minutes) it would be $0.067, so $0.04 extra | `sum(increase(litellm_spend_metric_total[31m]))` at 09:23:21; `sum(increase(litellm_spend_metric_total[15m]))` at 08:52 | 08:52–09:23 |
 | `asha`, input tokens per question | evening 422–578 with a new session each time; night 498, 976, 1,370, 1,642, 2,022, 2,017, 1,800 with session `asha` | Part 4, step 1 (LogQL) | Last 1 hour at 09:13 |
 | Input tokens per 10 min, per user, from the logs | users 2,000–2,800 before, 5,500–8,000 after 09:05; `status-bot` 2,000–2,800 the whole time | Part 4, step 3 (LogQL, Range) | 08:50–09:20 |
 | Mean input tokens of `chat small` spans, by release (5-minute steps) | `1.0.0` 258–277; `1.1.0` 259, 505, 754, 892 | `{ name = "chat small" } \| avg_over_time(span.gen_ai.usage.input_tokens) by (resource.service.version)` (TraceQL) | 08:40–09:13 |
-| One trace, release 1.1.0 (`asha`, 09:07:57) | 48.9 s; first `chat small` 984 input tokens (18.4 s), second 1,033 (30.5 s) | Part 5, step 2 (TraceQL) | 09:07 |
-| One trace, release 1.0.0 (`asha`, 08:47) | 10.9 s; first `chat small` 275 input tokens (2.0 s), second 303 (8.9 s) | Task 4 (TraceQL) | 08:47 |
+| One trace, release 1.1.0 (`asha`, 09:07:57) | 48.9 s; first `chat small` 1,033 input tokens (30.5 s), second 984 (18.4 s) | Part 5, step 2 (TraceQL) | 09:07 |
+| One trace, release 1.0.0 (`asha`, 08:51) | 10.9 s; first `chat small` 275 input tokens (2.0 s), second 303 (8.9 s) | Task 4 (TraceQL) | 08:51 |
 | Alerts during the night | none (only `Watchdog`) | `ALERTS` | 09:13 and 09:23 |
 | Stretch expression true (`> 600`) | all 5 users from 09:02 until the rollback; never `agent-status-bot`; false 08:45–09:01 | stretch answer, Graph tab | 08:36–09:24 |
 | Stretch alert `PromptSizeHigh` (second drill) | firing at 09:53:27, 18 minutes after `make drill` (09:35); the alert receiver printed it | `kubectl -n monitoring logs deploy/alert-receiver` | 09:35–09:54 |

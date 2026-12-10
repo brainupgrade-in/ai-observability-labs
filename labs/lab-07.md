@@ -291,29 +291,37 @@ Stuck? `make lab-7-solution` creates the same version 2 with the label `candidat
 6. Answer:
    - Which version names its source more often? By how much?
    - Which version costs more per model call? Why? (Hint: compare the input tokens. The prompt is sent again
-     on every call.)
+     on every call. Then compare the output tokens of the answers: an output token costs 5 times as much.)
    - Is the higher score worth the higher cost? What else would you check before you move the `production`
      label to version 2? (Hint: Part 4, the `correct` score.)
 
 <details><summary>What we found</summary>
 
-Our run: version 2 went live at 23:51 and we read the **Metrics** tab at 00:06 (15 minutes).
+Our run (the one in Lecture 7.6): version 2 got the label `candidate` at 04:47 and we pinned the **Metrics** tab
+to the next 20 minutes (04:47–05:07).
 
-| Version | Questions | `cites_doc` (share of answers) | Median input tokens per call | Median output tokens per call | Median cost per call | Cost per question |
-|---|---|---|---|---|---|---|
-| 1 (`production`) | 11 | 0.00 | 273 | 17 | $0.000360 | $0.000878 |
-| 2 (`candidate`) | 20 | 0.65 | 293 | 43 | $0.000424 | $0.000968 |
+| Version | Questions | `cites_doc` (share of answers) | Median input tokens per call | Median output tokens per call | Median answer tokens (last call) | Median cost per call | Cost per question |
+|---|---|---|---|---|---|---|---|
+| 1 (`production`) | 15 | 0.00 | 273 | 16 | 61 | $0.000359 | $0.000879 |
+| 2 (`candidate`) | 30 | 0.57 | 292 | 32 | 71 | $0.000421 | $0.000959 |
 
-Version 2 named its doc in 65% of its answers. Version 1 never did. Version 2 cost about 10% more per
-question. Its prompt is one sentence longer, and the prompt is sent again on every model call: 20 more input
-tokens per call. Its answers are also longer, because they end with the doc name. Longer answers also take
-longer on a CPU: the median model call took 9.2 s against 6.2 s.
+Version 2 named its doc in 17 of its 30 answers (0.57). Version 1 never did. Version 2 cost about 9% more per
+question. Where does the extra cost come from? Each question makes 2 model calls:
 
-Is it worth it? Naming the doc is only a sign of a good answer, not proof. Before you move `production`,
-check a sample of version 2 answers by hand with the `correct` score. Also, 11 and 20 questions are small
+- Input: the prompt is one sentence longer, and it is sent again on every call. 2 calls × 19 tokens × $1 per 1M
+  = $0.000038.
+- Output: the answers end with the doc name, so they are about 10 tokens longer. 10 tokens × $5 per 1M = $0.00005.
+
+So a bit more than half of the extra cost came from the longer answers, because an output token costs 5 times as
+much. (The median output tokens per call, 16 against 32, is not the answer length: half of the calls are short
+tool-call steps.) Longer answers also take longer on a CPU: the median model call took 6.7 s against 4.2 s.
+
+Is it worth it? Naming the doc is only a sign of a good answer, not proof. In our run, version 2 answered the
+refund question 3 times: all 3 named `[billing]`, and none gave the 14-day rule. Before you move `production`,
+check a sample of version 2 answers by hand with the `correct` score. Also, 15 and 30 questions are small
 samples: let the test run longer for a real decision.
 
-The questions per version are not equal (11 and 20): each question picks a version at random.
+The questions per version are not equal (15 and 30): each question picks a version at random.
 </details>
 
 ## Stretch task
@@ -369,7 +377,9 @@ which version each answer used.
 
 Measured on 2026-12-08/09 (local time), with the standard load (`make load-on`: 5 users and the status bot)
 running the whole time. `make lab-7` finished at 23:48, the Task 1 redeploy was at 23:49, prompt version 2
-got the label `candidate` at 23:50, and `make lab-7-solution` ran at 00:06. **Your numbers will differ**:
+got the label `candidate` at 23:50, and `make lab-7-solution` ran at 00:06. The prompt comparison rows (version 1,
+version 2, the **Metrics** tab and the second status bot row) come from a second run on 2026-12-10, the one in
+Lecture 7.6: version 2 got the label `candidate` at 04:47, and the window is 04:47–05:07. **Your numbers will differ**:
 they depend on your CPU and on chance (each question picks a prompt version at random).
 
 PromQL: Prometheus **Query** page. Langfuse: the UI, or the Langfuse metrics API (see the notes below the table).
@@ -383,11 +393,12 @@ PromQL: Prometheus **Query** page. Langfuse: the UI, or the Langfuse metrics API
 | Failed span exports | none (no series) | `sum(otelcol_exporter_send_failed_spans)` (PromQL) | since start |
 | One question in Langfuse (user `asha`, `Which regions do you support?`) | 8.19 s, 567 tokens, 2 model calls: 271 in + 13 out = $0.000336, then 212 in + 71 out = $0.000567; total $0.000903 | Part 3, trace view | one trace, 23:19 |
 | Observations per question in Langfuse | 7: `invoke_agent AskDocs`, 2 × `step model`, 2 × `chat small`, `step tools`, `search_docs` | Part 3, trace view | one trace |
-| Version 1: questions, `cites_doc`, cost per question | 11, 0.00, $0.000878 | Langfuse metrics API, queries A and B below | 23:51–00:06 |
-| Version 2: questions, `cites_doc`, cost per question | 20, 0.65, $0.000968 (+10%) | Langfuse metrics API, queries A and B below | 23:51–00:06 |
-| **Metrics** tab, version 1 | median latency 6.194 s, median input tokens 273, median output tokens 17, median cost $0.00036, 30 generations, `cites_doc` 0.00 | **Prompts** > `askdocs-system` > **Metrics** | 23:49–00:06 |
-| **Metrics** tab, version 2 | median latency 9.208 s, median input tokens 293, median output tokens 43, median cost $0.000424, 40 generations, `cites_doc` 0.65 | **Prompts** > `askdocs-system` > **Metrics** | 23:51–00:06 |
+| Version 1: questions, `cites_doc`, cost per question | 15, 0.00, $0.000879 | Langfuse metrics API, queries A and B below | 04:47–05:07 (10 Dec) |
+| Version 2: questions, `cites_doc`, cost per question | 30, 0.57, $0.000959 (+9%) | Langfuse metrics API, queries A and B below | 04:47–05:07 (10 Dec) |
+| **Metrics** tab, version 1 | median latency 4.203 s, median input tokens 273, median output tokens 16, median cost $0.000359, 30 generations, `cites_doc` 0.00 | **Prompts** > `askdocs-system` > **Metrics** | 04:47–05:07 (10 Dec) |
+| **Metrics** tab, version 2 | median latency 6.658 s, median input tokens 292, median output tokens 32, median cost $0.000421, 60 generations, `cites_doc` 0.57 | **Prompts** > `askdocs-system` > **Metrics** | 04:47–05:07 (10 Dec) |
 | Status bot (built-in prompt, model `premium`): share of all model cost | 72% ($0.0735 of $0.1025, 19 of 81 model calls; up to 4,149 input tokens per question) | Langfuse metrics API, query B; `kubectl -n askdocs logs deploy/loadgen` | 23:51–00:06 |
+| Status bot, second run: share of all model cost | 62% ($0.0677 of $0.1097; 16 questions, 32 of 122 model calls) | Langfuse metrics API, queries A and B | 04:47–05:07 (10 Dec) |
 | p95 answer time | 27.9 s | `histogram_quantile(0.95, sum by (le) (rate(askdocs_request_duration_seconds_bucket[10m])))` (PromQL) | 00:07–00:17 |
 
 Notes:
@@ -402,16 +413,16 @@ Notes:
   Query A, the score and the number of questions per prompt version (by trace tag):
 
   ```bash
-  lfm '{"view":"scores-numeric","fromTimestamp":"2026-12-08T18:21:00Z","toTimestamp":"2026-12-08T18:36:00Z","dimensions":[{"field":"name"},{"field":"tags"}],"metrics":[{"measure":"value","aggregation":"avg"},{"measure":"count","aggregation":"count"}],"filters":[]}'
+  lfm '{"view":"scores-numeric","fromTimestamp":"2026-12-09T23:17:00Z","toTimestamp":"2026-12-09T23:37:00Z","dimensions":[{"field":"name"},{"field":"tags"}],"metrics":[{"measure":"value","aggregation":"avg"},{"measure":"count","aggregation":"count"}],"filters":[]}'
   ```
 
   Query B, the cost and tokens of the model calls per prompt version and model. Cost per question = cost ÷ questions from query A.
 
   ```bash
-  lfm '{"view":"observations","fromTimestamp":"2026-12-08T18:21:00Z","toTimestamp":"2026-12-08T18:36:00Z","dimensions":[{"field":"promptVersion"},{"field":"providedModelName"}],"metrics":[{"measure":"totalCost","aggregation":"sum"},{"measure":"inputTokens","aggregation":"sum"},{"measure":"outputTokens","aggregation":"sum"},{"measure":"count","aggregation":"count"}],"filters":[{"column":"type","operator":"=","value":"GENERATION","type":"string"}]}'
+  lfm '{"view":"observations","fromTimestamp":"2026-12-09T23:17:00Z","toTimestamp":"2026-12-09T23:37:00Z","dimensions":[{"field":"promptVersion"},{"field":"providedModelName"}],"metrics":[{"measure":"totalCost","aggregation":"sum"},{"measure":"inputTokens","aggregation":"sum"},{"measure":"outputTokens","aggregation":"sum"},{"measure":"count","aggregation":"count"}],"filters":[{"column":"type","operator":"=","value":"GENERATION","type":"string"}]}'
   ```
 
-  Times in the API are UTC: 18:21 UTC is 23:51 IST. Change them to your own window.
+  Times in the API are UTC: 23:17 UTC on 9 Dec is 04:47 IST on 10 Dec. Change them to your own window.
 - The Langfuse v4 trace list APIs (`/api/public/traces`, `/api/public/v2/scores`) are not available in this
   mode. Use the metrics API, `/api/public/v2/observations`, or the UI.
 - The p95 answer time is higher than in Lab 6 (18.9 s). In our first run the model server (`ollama`) restarted
