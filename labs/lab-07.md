@@ -414,11 +414,14 @@ Notes:
   Times in the API are UTC: 18:21 UTC is 23:51 IST. Change them to your own window.
 - The Langfuse v4 trace list APIs (`/api/public/traces`, `/api/public/v2/scores`) are not available in this
   mode. Use the metrics API, `/api/public/v2/observations`, or the UI.
-- The p95 answer time is higher than in Lab 6 (18.9 s). The model server (`ollama`) restarted 3 times during
-  our run: it reached its memory limit of 4 GiB and was stopped (`OOMKilled`). Questions waiting for it took up
-  to 134 s. See `kubectl -n askdocs get pod -l app=ollama` (RESTARTS).
+- The p95 answer time is higher than in Lab 6 (18.9 s). In our first run the model server (`ollama`) restarted
+  3 times: it reached its old memory limit of 4 GiB and was stopped (`OOMKilled`). Its prompt cache is now capped
+  at 1 GiB and its limit is 5 GiB (`k8s/base/10-ollama.yaml`). In a second run on 2026-12-10 (23 minutes under
+  load) it did not restart, its memory peaked at 3.66 GiB, and the p95 was 25.2 s. Check the restarts with
+  `kubectl -n askdocs get pod -l app=ollama` (RESTARTS).
 - Memory: the kind node used 7.7 GiB at the end of Lab 6, with Loki and Alloy on. With Langfuse on and Loki and
   Alloy off, it used 9.2–10.2 GiB under load (`docker stats --no-stream aiobs-control-plane`, sampled for
-  30 minutes). The `langfuse` namespace used 1.70 GB: `langfuse-web` 810 MB, `langfuse-worker` 409 MB,
+  30 minutes). In the second run (2026-12-10, `make lab-7` twice, then 23 minutes under load with Tasks 1 and 2)
+  it stayed at 9.1–9.3 GiB, with a peak of 10.2 GiB while `make lab-7` ran. The `langfuse` namespace used 1.70 GB: `langfuse-web` 810 MB, `langfuse-worker` 409 MB,
   `clickhouse-0` 214 MB, `seaweedfs-0` 182 MB, `langfuse-postgresql-0` 75 MB, Valkey 7 MB.
   PromQL: `sum by (pod) (container_memory_working_set_bytes{namespace="langfuse",container!=""})`.

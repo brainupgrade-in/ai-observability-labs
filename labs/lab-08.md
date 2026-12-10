@@ -214,8 +214,16 @@ rate (`job:litellm_token_budget:burn_rate1h`) is above 0.9, or your forecast is 
 in `k8s/alerting/cost-rules.yaml`, then run `kubectl apply -f k8s/alerting/cost-rules.yaml`.
 A budget a little above normal use is the point: normal days stay quiet, a spike breaks it.
 
-The status bot's prompt grows with its chat history (Lab 3), so normal spend rises for about 30 minutes after
-AskDocs restarts. Section 9 fixes that.
+The status bot's prompt grows with its chat history (Lab 3), so normal spend rises for about an hour after
+AskDocs restarts, until the history cap (30 messages) stops it. Section 9 fixes that. **Check your budgets after
+that first hour, and before Part 4.**
+
+**Expect to raise both budgets.** The "Ours" column above and the Reference values come from an earlier run, with
+lower normal spend. In a fresh Lab 8 (2026-12-10), once the status bot's prompt hit its cap, normal load gave a
+forecast of about $15.7 (above $15) and a token burn rate of about 1.0 against 6 million. So, with no spike at all,
+`TokenBurnRateHigh` went `PENDING` and `DailyBudgetForecast` would have fired. We raised the budgets to **$20** and
+**8,000,000** tokens: one daily budget then lasted about 30 hours, normal hours stayed quiet, and the spike in Part 4
+still broke the budget. Lecture 8.3 shows this run.
 
 ## Part 4: Create a cost-spike alert and trigger it
 
@@ -391,6 +399,7 @@ the last 30 minutes of `v` and returns its value 1 hour from now.
 | `CostSpike` is not in Prometheus > **Alerts** | Check the indent in `cost-rules.yaml` (the alert starts with 8 spaces and `- alert:`), then apply it again. Check **Status** > **Rule health** for an error. |
 | `CostSpike` stays green after 10 minutes | Is the spike on? `kubectl -n askdocs logs deploy/loadgen \| grep batch-job` must show answers. Check `job:litellm_spend_usd_per_hour:rate5m`: it must rise. If the last hour had a spike too, the 1-hour pace is already high: run `make spike-off`, wait 1 hour, then try again. |
 | The alert is red in Prometheus, but Terminal 4 shows nothing | Is the label `team: askdocs` on the alert? Test the route: `$AM config routes test team=askdocs alertname=CostSpike`. Also, `logs -f` stops when the receiver pod restarts: run the Terminal 4 command again. |
+| `DailyBudgetForecast` or `TokenBurnRateHigh` is yellow or red without a spike | Your budgets are below your normal use. Check `job:litellm_spend_usd:forecast24h` and `job:litellm_token_budget:burn_rate1h`, then raise the budgets as Part 3 says (we used $20 and 8,000,000). |
 | A latency SLO alert fires without a spike | Your laptop is slower than ours. Check `job:askdocs_slow_requests:ratio_rate1h`. Use a bigger bucket, for example `le="60.0"`, in `k8s/alerting/slo-rules.yaml`. |
 | The model server restarts during the spike | Check `kubectl -n askdocs get pod -l app=ollama` (RESTARTS) and `docker stats`. Start the spike with 1 batch job instead of 2: `kubectl -n askdocs set env deploy/loadgen SPIKE_JOBS=1`. |
 
